@@ -1,0 +1,779 @@
+"""Geometry and stereochemistry checks for built peptide structures.
+
+The checks are deliberately limited to geometry and stereochemistry. They
+compare backbone bond lengths and angles against the reference constants in
+:mod:`PeptideConstructor.Geometry`, check peptide-bond planarity, cap and
+OXT placement, CA chirality against a supplied (optionally D/L) sequence,
+and simple heavy-atom clashes. Passing these checks says nothing about
+energetics or stability: no force field is evaluated, no energy is computed,
+and no coordinate is modified.
+
+Only ``validate_structure(..., strict=True)`` raises an exception; the
+default behaviour is to report issues and leave the structure untouched.
+"""
+
+import math
+from dataclasses import dataclass, field
+from functools import lru_cache
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from Bio.PDB.Atom import Atom
+from Bio.PDB.Chain import Chain
+from Bio.PDB.Residue import Residue
+from Bio.PDB.Structure import Structure
+from Bio.PDB.vectors import calc_angle, calc_dihedral
+
+from . import PeptideBuilder
+from .Geometry import Geo, geometry
+
+__all__ = [
+    "THREE_TO_ONE",
+    "PeptideValidationError",
+    "ValidationIssue",
+    "ValidationReport",
+    "validate_structure",
+]
+
+# Standard amino acids only; the deprecated Bio.PDB.Polypeptide helpers
+# are intentionally avoided.
+THREE_TO_ONE: Dict[str, str] = {
+    "ALA": "A",
+    "ARG": "R",
+    "ASN": "N",
+    "ASP": "D",
+    "CYS": "C",
+    "GLN": "Q",
+    "GLU": "E",
+    "GLY": "G",
+    "HIS": "H",
+    "ILE": "I",
+    "LEU": "L",
+    "LYS": "K",
+    "MET": "M",
+    "PHE": "F",
+    "PRO": "P",
+    "SER": "S",
+    "THR": "T",
+    "TRP": "W",
+    "TYR": "Y",
+    "VAL": "V",
+}
+
+_CAP_RESIDUES = ("ACE", "NME")
+_STANDARD_BACKBONE = ("N", "CA", "C", "O")
+
+
+@dataclass(frozen=True)
+class ValidationIssue:
+    """One reported geometry or stereochemistry problem."""
+
+    severity: str
+    code: str
+    residue_id: Optional[int]
+    message: str
+    value: Optional[float] = None
+    expected: Optional[float] = None
+
+
+@dataclass
+class ValidationReport:
+    """Collection of issues found by :func:`validate_structure`."""
+
+    issues: List[ValidationIssue] = field(default_factory=list)
+
+    @property
+    def errors(self) -> List[ValidationIssue]:
+        return [
+            issue for issue in self.issues if issue.severity == "error"
+        ]
+
+    @property
+    def warnings(self) -> List[ValidationIssue]:
+        return [
+            issue for issue in self.issues if issue.severity == "warning"
+        ]
+
+    @property
+    def ok(self) -> bool:
+        """True when no error was reported; warnings do not invalidate."""
+        return not self.errors
+
+    def summary(self) -> str:
+        """Return a human-readable multi-line summary of all issues."""
+        lines = [
+            "Validation: {} error(s), {} warning(s).".format(
+                len(self.errors), len(self.warnings)
+            )
+        ]
+        for issue in self.issues:
+            location = (
+                "residue {}".format(issue.residue_id)
+                if issue.residue_id is not None
+                else "structure"
+            )
+            detail = ""
+            if issue.value is not None and issue.expected is not None:
+                detail = " (value={:.3f}, expected={:.3f})".format(
+                    issue.value, issue.expected
+                )
+            lines.append(
+                "- [{}] {} @ {}: {}{}".format(
+                    issue.severity,
+                    issue.code,
+                    location,
+                    issue.message,
+                    detail,
+                )
+            )
+        return "\n".join(lines)
+
+    def raise_if_invalid(self) -> None:
+        """Raise :class:`PeptideValidationError` when the report has errors."""
+        if not self.ok:
+            raise PeptideValidationError(self.summary())
+
+
+class PeptideValidationError(ValueError):
+    """Raised when structural validation finds one or more errors."""
+
+
+def _get_chain(structure: Structure, model_id: int, chain_id: str) -> Chain:
+    """Return ``structure[model_id][chain_id]`` with a clear error message."""
+    try:
+        model = structure[model_id]
+    except KeyError as error:
+        raise ValueError(
+            "Model {} not found in the structure".format(model_id)
+        ) from error
+    try:
+        return model[chain_id]
+    except KeyError as error:
+        available = [chain.id for chain in model.get_chains()]
+        raise ValueError(
+            "Chain {!r} not found in model {} (available chains: {})".format(
+                chain_id, model_id, available
+            )
+        ) from error
+
+
+def _atom(residue: Residue, name: str) -> Optional[Atom]:
+    """Return an atom by name, or ``None`` when the atom is missing."""
+    return residue[name] if name in residue else None
+
+
+def _atoms(residue: Residue, names: Sequence[str]) -> Optional[Tuple[Atom, ...]]:
+    """Return all requested atoms, or ``None`` if any of them is missing."""
+    atoms = []
+    for name in names:
+        atom = _atom(residue, name)
+        if atom is None:
+            return None
+        atoms.append(atom)
+    return tuple(atoms)
+
+
+def _distance(atom_a: Atom, atom_b: Atom) -> float:
+    a = atom_a.coord
+    b = atom_b.coord
+    return math.sqrt(
+        (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2
+    )
+
+
+def _angle_degrees(atom_a: Atom, atom_b: Atom, atom_c: Atom) -> float:
+    return math.degrees(
+        calc_angle(
+            atom_a.get_vector(), atom_b.get_vector(), atom_c.get_vector()
+        )
+    )
+
+
+def _dihedral_degrees(
+    atom_a: Atom, atom_b: Atom, atom_c: Atom, atom_d: Atom
+) -> float:
+    return math.degrees(
+        calc_dihedral(
+            atom_a.get_vector(),
+            atom_b.get_vector(),
+            atom_c.get_vector(),
+            atom_d.get_vector(),
+        )
+    )
+
+
+def _signed_volume(
+    point_a: Sequence[float],
+    point_b: Sequence[float],
+    point_c: Sequence[float],
+    point_d: Sequence[float],
+) -> float:
+    """Return ``dot(cross(b - a, c - a), d - a)`` for four points."""
+    b = (point_b[0] - point_a[0], point_b[1] - point_a[1], point_b[2] - point_a[2])
+    c = (point_c[0] - point_a[0], point_c[1] - point_a[1], point_c[2] - point_a[2])
+    d = (point_d[0] - point_a[0], point_d[1] - point_a[1], point_d[2] - point_a[2])
+    normal = (
+        b[1] * c[2] - b[2] * c[1],
+        b[2] * c[0] - b[0] * c[2],
+        b[0] * c[1] - b[1] * c[0],
+    )
+    return normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2]
+
+
+def _chirality_volume(residue: Residue) -> float:
+    """Signed volume of N, CA, C and CB around CA."""
+    return _signed_volume(
+        residue["N"].coord,
+        residue["CA"].coord,
+        residue["C"].coord,
+        residue["CB"].coord,
+    )
+
+
+@lru_cache(maxsize=None)
+def _l_chirality_sign() -> float:
+    """Sign of the CA chirality volume expected for an L residue.
+
+    The reference is computed once from the builder's own L-alanine geometry
+    so the sign convention stays tied to the code that generates peptides.
+    """
+    alanine = next(iter(PeptideBuilder.initialize_res("A")[0]["A"]))
+    return 1.0 if _chirality_volume(alanine) > 0 else -1.0
+
+
+def _add_issue(
+    report: ValidationReport,
+    severity: str,
+    code: str,
+    residue_id: Optional[int],
+    message: str,
+    value: Optional[float] = None,
+    expected: Optional[float] = None,
+) -> None:
+    report.issues.append(
+        ValidationIssue(
+            severity=severity,
+            code=code,
+            residue_id=residue_id,
+            message=message,
+            value=value,
+            expected=expected,
+        )
+    )
+
+
+def _check_duplicate_atoms(
+    report: ValidationReport, residue: Residue
+) -> None:
+    counts: Dict[str, int] = {}
+    for atom in residue.get_atoms():
+        name = atom.get_name()
+        counts[name] = counts.get(name, 0) + 1
+    for name in sorted(counts):
+        if counts[name] > 1:
+            _add_issue(
+                report,
+                "error",
+                "duplicate_atom",
+                residue.id[1],
+                "Atom {} appears {} times".format(name, counts[name]),
+            )
+
+
+def _check_missing_atoms(
+    report: ValidationReport, residue: Residue, required: Sequence[str]
+) -> None:
+    for name in required:
+        if name not in residue:
+            _add_issue(
+                report,
+                "error",
+                "missing_atom",
+                residue.id[1],
+                "Missing required atom {}".format(name),
+            )
+
+
+def _check_oxt_position(
+    report: ValidationReport,
+    residue: Residue,
+    position: int,
+    n_residues: int,
+    is_cap: bool,
+) -> None:
+    """Check OXT placement; a missing OXT is not an error."""
+    if not any(atom.get_name() == "OXT" for atom in residue.get_atoms()):
+        return
+    if position == n_residues - 1 and not is_cap:
+        return
+    _add_issue(
+        report,
+        "error",
+        "oxt_position",
+        residue.id[1],
+        "OXT is only allowed on the last residue of a chain and "
+        "must not be placed on an ACE/NME cap",
+    )
+
+
+def _check_standard_residue(
+    report: ValidationReport,
+    residue: Residue,
+    position: int,
+    n_residues: int,
+) -> None:
+    _check_duplicate_atoms(report, residue)
+    _check_oxt_position(report, residue, position, n_residues, is_cap=False)
+    _check_missing_atoms(report, residue, _STANDARD_BACKBONE)
+
+
+def _check_cap_residue(
+    report: ValidationReport,
+    residue: Residue,
+    position: int,
+    n_residues: int,
+) -> None:
+    name = residue.get_resname().strip()
+    residue_id = residue.id[1]
+    _check_duplicate_atoms(report, residue)
+    _check_oxt_position(report, residue, position, n_residues, is_cap=True)
+
+    if name == "ACE":
+        if position != 0:
+            _add_issue(
+                report,
+                "error",
+                "cap_position",
+                residue_id,
+                "ACE must be the first residue of the chain",
+            )
+        _check_missing_atoms(report, residue, ("CH3", "C", "O"))
+        if "N" in residue:
+            _add_issue(
+                report,
+                "error",
+                "cap_atoms",
+                residue_id,
+                "ACE must not contain a backbone N atom",
+            )
+        return
+
+    if position != n_residues - 1:
+        _add_issue(
+            report,
+            "error",
+            "cap_position",
+            residue_id,
+            "NME must be the last residue of the chain",
+        )
+    _check_missing_atoms(report, residue, ("N", "CH3"))
+    for atom_name in ("C", "O"):
+        if atom_name in residue:
+            _add_issue(
+                report,
+                "error",
+                "cap_atoms",
+                residue_id,
+                "NME must not contain a {} atom".format(atom_name),
+            )
+
+
+def _check_distance(
+    report: ValidationReport,
+    residue_id: int,
+    atom_a: Atom,
+    atom_b: Atom,
+    label: str,
+    expected: float,
+    tolerance: float,
+) -> None:
+    value = _distance(atom_a, atom_b)
+    if abs(value - expected) > tolerance:
+        _add_issue(
+            report,
+            "warning",
+            "bond_length",
+            residue_id,
+            "Bond {} deviates from the reference length".format(label),
+            value=value,
+            expected=expected,
+        )
+
+
+def _check_angle(
+    report: ValidationReport,
+    residue_id: int,
+    atom_a: Atom,
+    atom_b: Atom,
+    atom_c: Atom,
+    label: str,
+    expected: float,
+    tolerance: float,
+) -> None:
+    value = _angle_degrees(atom_a, atom_b, atom_c)
+    if abs(value - expected) > tolerance:
+        _add_issue(
+            report,
+            "warning",
+            "bond_angle",
+            residue_id,
+            "Angle {} deviates from the reference value".format(label),
+            value=value,
+            expected=expected,
+        )
+
+
+def _check_backbone_geometry(
+    report: ValidationReport,
+    standard: Sequence[Tuple[int, Residue, str]],
+    bond_tolerance: float,
+    angle_tolerance: float,
+    omega_tolerance: float,
+) -> None:
+    for index, (position, residue, one_letter) in enumerate(standard):
+        residue_id = residue.id[1]
+        geo = geometry(one_letter)
+
+        n_ca = _atoms(residue, ("N", "CA"))
+        if n_ca is not None:
+            _check_distance(
+                report,
+                residue_id,
+                n_ca[0],
+                n_ca[1],
+                "N-CA",
+                geo.CA_N_length,
+                bond_tolerance,
+            )
+        ca_c = _atoms(residue, ("CA", "C"))
+        if ca_c is not None:
+            _check_distance(
+                report,
+                residue_id,
+                ca_c[0],
+                ca_c[1],
+                "CA-C",
+                geo.CA_C_length,
+                bond_tolerance,
+            )
+        c_o = _atoms(residue, ("C", "O"))
+        if c_o is not None:
+            _check_distance(
+                report,
+                residue_id,
+                c_o[0],
+                c_o[1],
+                "C-O",
+                geo.C_O_length,
+                bond_tolerance,
+            )
+
+        n_ca_c = _atoms(residue, ("N", "CA", "C"))
+        if n_ca_c is not None:
+            _check_angle(
+                report,
+                residue_id,
+                n_ca_c[0],
+                n_ca_c[1],
+                n_ca_c[2],
+                "N-CA-C",
+                geo.N_CA_C_angle,
+                angle_tolerance,
+            )
+        ca_c_o = _atoms(residue, ("CA", "C", "O"))
+        if ca_c_o is not None:
+            _check_angle(
+                report,
+                residue_id,
+                ca_c_o[0],
+                ca_c_o[1],
+                ca_c_o[2],
+                "CA-C-O",
+                geo.CA_C_O_angle,
+                angle_tolerance,
+            )
+
+        if index + 1 >= len(standard):
+            continue
+        next_position, next_residue, next_letter = standard[index + 1]
+        if next_position == position + 1:
+            _check_peptide_bond(
+                report,
+                residue,
+                next_residue,
+                geometry(next_letter),
+                bond_tolerance,
+                angle_tolerance,
+                omega_tolerance,
+            )
+
+
+def _check_peptide_bond(
+    report: ValidationReport,
+    residue: Residue,
+    next_residue: Residue,
+    next_geo: Geo,
+    bond_tolerance: float,
+    angle_tolerance: float,
+    omega_tolerance: float,
+) -> None:
+    """Check the peptide bond between two consecutive standard residues."""
+    residue_id = next_residue.id[1]
+    previous_ca = _atom(residue, "CA")
+    previous_c = _atom(residue, "C")
+    next_n = _atom(next_residue, "N")
+    next_ca = _atom(next_residue, "CA")
+
+    if previous_c is not None and next_n is not None:
+        _check_distance(
+            report,
+            residue_id,
+            previous_c,
+            next_n,
+            "C-N",
+            next_geo.peptide_bond,
+            bond_tolerance,
+        )
+    if previous_ca is not None and previous_c is not None and next_n is not None:
+        _check_angle(
+            report,
+            residue_id,
+            previous_ca,
+            previous_c,
+            next_n,
+            "CA-C-N",
+            next_geo.CA_C_N_angle,
+            angle_tolerance,
+        )
+    if previous_c is not None and next_n is not None and next_ca is not None:
+        _check_angle(
+            report,
+            residue_id,
+            previous_c,
+            next_n,
+            next_ca,
+            "C-N-CA",
+            next_geo.C_N_CA_angle,
+            angle_tolerance,
+        )
+    if (
+        previous_ca is not None
+        and previous_c is not None
+        and next_n is not None
+        and next_ca is not None
+    ):
+        omega = _dihedral_degrees(previous_ca, previous_c, next_n, next_ca)
+        deviation = min(abs(omega), abs(abs(omega) - 180.0))
+        if deviation > omega_tolerance:
+            _add_issue(
+                report,
+                "warning",
+                "omega_nonplanar",
+                residue_id,
+                "Peptide bond deviates from planarity (0 or 180 degrees)",
+                value=omega,
+                expected=180.0,
+            )
+
+
+def _check_sequence_and_chirality(
+    report: ValidationReport,
+    standard: Sequence[Tuple[int, Residue, str]],
+    sequence: str,
+) -> None:
+    if len(standard) != len(sequence):
+        _add_issue(
+            report,
+            "error",
+            "sequence_mismatch",
+            None,
+            "Sequence has {} residue(s) but the structure has {} standard "
+            "residue(s)".format(len(sequence), len(standard)),
+        )
+        return
+
+    expected_sign = _l_chirality_sign()
+    for (_, residue, one_letter), letter in zip(standard, sequence):
+        if letter.upper() != one_letter:
+            _add_issue(
+                report,
+                "error",
+                "sequence_mismatch",
+                residue.id[1],
+                "Structure residue {} ({}) does not match sequence letter "
+                "{!r}".format(residue.get_resname().strip(), one_letter, letter),
+            )
+            continue
+        if one_letter == "G" or "CB" not in residue:
+            continue
+        if _atoms(residue, ("N", "CA", "C")) is None:
+            continue
+        sign = expected_sign if letter.isupper() else -expected_sign
+        volume = _chirality_volume(residue)
+        if volume * sign < 0:
+            configuration = "L" if letter.isupper() else "D"
+            _add_issue(
+                report,
+                "error",
+                "chirality_mismatch",
+                residue.id[1],
+                "CA chirality does not match the {} configuration given by "
+                "the sequence".format(configuration),
+                value=volume,
+            )
+
+
+def _check_clashes(
+    report: ValidationReport,
+    residues: Sequence[Residue],
+    clash_cutoff: float,
+) -> None:
+    heavy_atoms = []
+    for residue in residues:
+        atoms = [
+            atom
+            for atom in residue.get_atoms()
+            if atom.element.strip().upper() != "H"
+        ]
+        heavy_atoms.append((residue, atoms))
+
+    for index, (residue, atoms) in enumerate(heavy_atoms):
+        for other_residue, other_atoms in heavy_atoms[index + 1 :]:
+            if abs(residue.id[1] - other_residue.id[1]) <= 1:
+                continue
+            for atom in atoms:
+                for other in other_atoms:
+                    distance = _distance(atom, other)
+                    if distance < clash_cutoff:
+                        _add_issue(
+                            report,
+                            "warning",
+                            "clash",
+                            residue.id[1],
+                            "Atom {} of residue {} clashes with atom {} of "
+                            "residue {} at {:.3f} A".format(
+                                atom.get_name(),
+                                residue.id[1],
+                                other.get_name(),
+                                other_residue.id[1],
+                                distance,
+                            ),
+                            value=distance,
+                            expected=clash_cutoff,
+                        )
+
+
+def validate_structure(
+    structure: Structure,
+    sequence: Optional[str] = None,
+    strict: bool = False,
+    *,
+    model_id: int = 0,
+    chain_id: str = "A",
+    bond_tolerance: float = 0.05,
+    angle_tolerance: float = 5.0,
+    omega_tolerance: float = 30.0,
+    check_clashes: bool = True,
+    clash_cutoff: float = 1.8,
+) -> ValidationReport:
+    """Check a built peptide for geometry and stereochemistry problems.
+
+    The structure is inspected but never modified. Bond lengths, bond angles,
+    peptide-bond planarity, cap/OXT placement, CA chirality and simple
+    heavy-atom clashes are reported as warnings or errors. A clean report is
+    not evidence of energetic or conformational stability.
+
+    Parameters
+    ----------
+    structure : Bio.PDB.Structure.Structure
+        Structure to validate.
+    sequence : str, optional
+        Uncapped one-letter sequence of the standard residues, in structure
+        order. Uppercase letters expect L residues and lowercase letters
+        expect D residues. When given, the residue count, residue types and
+        CA chirality are checked. When omitted, chirality is not checked.
+    strict : bool, optional
+        When True, raise :class:`PeptideValidationError` if the report
+        contains an error. When False (default), only report issues.
+    model_id : int, optional
+        Model index to validate (default 0).
+    chain_id : str, optional
+        Chain id to validate (default ``"A"``).
+    bond_tolerance : float, optional
+        Maximum absolute deviation of a backbone bond length from the
+        reference value, in Angstrom (default 0.05).
+    angle_tolerance : float, optional
+        Maximum absolute deviation of a backbone bond angle from the
+        reference value, in degrees (default 5.0).
+    omega_tolerance : float, optional
+        Maximum deviation of the peptide-bond dihedral from planarity, in
+        degrees (default 30.0). Both 0 (cis) and 180 (trans) are accepted, so
+        proline cis bonds are not flagged.
+    check_clashes : bool, optional
+        Whether to check heavy-atom clashes between non-adjacent residues
+        (default True).
+    clash_cutoff : float, optional
+        Distance below which two heavy atoms from residues with residue
+        numbers differing by more than one are reported as a clash, in
+        Angstrom (default 1.8).
+
+    Returns
+    -------
+    ValidationReport
+        Issues found, with convenient ``errors``, ``warnings`` and ``ok``
+        accessors.
+
+    Raises
+    ------
+    ValueError
+        If the requested model or chain does not exist, or if ``sequence``
+        is not a string.
+    PeptideValidationError
+        If ``strict`` is True and the report contains at least one error.
+    """
+    if sequence is not None and not isinstance(sequence, str):
+        raise ValueError("sequence must be a string or None")
+
+    chain = _get_chain(structure, model_id, chain_id)
+    report = ValidationReport()
+    residues = [residue for residue in chain if residue.id[0] == " "]
+    if not residues:
+        _add_issue(
+            report,
+            "error",
+            "empty_chain",
+            None,
+            "Chain {!r} contains no residues".format(chain_id),
+        )
+
+    # (position in the chain, residue, one-letter code)
+    standard: List[Tuple[int, Residue, str]] = []
+    polymeric: List[Residue] = []
+    for position, residue in enumerate(residues):
+        name = residue.get_resname().strip()
+        if name in THREE_TO_ONE:
+            _check_standard_residue(report, residue, position, len(residues))
+            standard.append((position, residue, THREE_TO_ONE[name]))
+            polymeric.append(residue)
+        elif name in _CAP_RESIDUES:
+            _check_cap_residue(report, residue, position, len(residues))
+            polymeric.append(residue)
+        else:
+            _add_issue(
+                report,
+                "warning",
+                "unsupported_residue",
+                residue.id[1],
+                "Unsupported residue {} was skipped".format(name),
+            )
+
+    _check_backbone_geometry(
+        report, standard, bond_tolerance, angle_tolerance, omega_tolerance
+    )
+    if sequence is not None:
+        _check_sequence_and_chirality(report, standard, sequence)
+    if check_clashes:
+        _check_clashes(report, polymeric, clash_cutoff)
+
+    if strict:
+        report.raise_if_invalid()
+    return report

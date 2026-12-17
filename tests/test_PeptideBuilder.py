@@ -1,12 +1,15 @@
+import math
 from pathlib import Path
 
 import pytest
 from Bio.PDB.Polypeptide import PPBuilder
 from Bio.PDB import PDBParser
 from Bio.PDB.Residue import Residue
+from Bio.PDB.vectors import calc_dihedral
 
 from PeptideConstructor import PeptideBuilder
 from PeptideConstructor import Geometry
+from PeptideConstructor import build_peptide
 
 
 def compare_residues(r1, r2) -> bool:
@@ -188,6 +191,32 @@ def assert_structures_identical(structure1, structure2):
             assert (abs(atom1.coord - atom2.coord) < 1e-6).all()
 
 
+def terminal_psi(structure):
+    """Return the terminal psi dihedral of an NME-capped structure."""
+    residues = list(structure[0]["A"])
+    last_input = residues[-2]
+    nme = residues[-1]
+    dihedral = calc_dihedral(
+        last_input["N"].get_vector(),
+        last_input["CA"].get_vector(),
+        last_input["C"].get_vector(),
+        nme["N"].get_vector(),
+    )
+    return math.degrees(dihedral)
+
+
+def manual_capped_structure(sequence, nme_psi=None):
+    """Build ACE + peptide + NME by hand, optionally overriding the NME psi."""
+    structure = PeptideBuilder.initialize_res("ACE")
+    for aa in sequence:
+        PeptideBuilder.add_residue(structure, Geometry.geometry(aa))
+    nme_geo = Geometry.geometry("NME")
+    if nme_psi is not None:
+        nme_geo.psi_im1 = nme_psi
+    PeptideBuilder.add_residue(structure, nme_geo)
+    return structure
+
+
 def test_make_extended_structure_capping():
     """ACE and NME caps must end up with the correct atom sets."""
     structure = PeptideBuilder.make_extended_structure("A", capping=True)
@@ -197,6 +226,26 @@ def test_make_extended_structure_capping():
     assert set(get_atom_names(residues[0])) == {"CH3", "C", "O"}
     assert set(get_atom_names(residues[1])) == {"N", "CA", "C", "O", "CB"}
     assert set(get_atom_names(residues[2])) == {"N", "CH3"}
+
+
+def test_make_extended_structure_capping_d_terminus_psi():
+    """A D terminus must give NME the D terminal psi (-140), not +140."""
+    structure = PeptideBuilder.make_extended_structure("Aa", capping=True)
+
+    assert terminal_psi(structure) == pytest.approx(-140.0)
+    manual = manual_capped_structure("Aa", Geometry.geometry("a").psi_im1)
+    assert_structures_identical(structure, manual)
+    # build_peptide() implements the same rule for its NME cap.
+    assert_structures_identical(structure, build_peptide("Aa", cap=1))
+
+
+def test_make_extended_structure_capping_keeps_l_terminal_psi():
+    """An L terminus keeps the legacy NME terminal psi (+140)."""
+    structure = PeptideBuilder.make_extended_structure("A", capping=True)
+
+    assert terminal_psi(structure) == pytest.approx(140.0)
+    assert_structures_identical(structure, manual_capped_structure("A"))
+    assert_structures_identical(structure, build_peptide("A", cap=1))
 
 
 def test_initialize_res_rejects_nme():

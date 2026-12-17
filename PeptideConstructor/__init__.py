@@ -11,6 +11,7 @@ The package consists of the following Python modules:
 __version__ = "0.2.1"
 from .PeptideBuilder import *
 from .Geometry import *
+from .api import build_peptide, seq2pep
 
 
 def __getattr__(name):
@@ -18,4 +19,8 @@ def __getattr__(name):
         from importlib import import_module
 
         return import_module(".PCcli", __name__)
+    if name == "validate_structure":
+        from .validation import validate_structure
+
+        return validate_structure
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

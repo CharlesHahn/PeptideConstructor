@@ -1501,8 +1501,12 @@ def make_extended_structure(AA_chain: str, capping: bool = False) -> Structure:
         add_residue(struc, geo)
 
     if capping:
-        geo = geometry("NME")
-        add_residue(struc, geo)
+        # NME's psi_im1 carries the preceding residue's psi, so the cap must
+        # inherit the terminal psi of the last amino acid rather than use NME's
+        # default (which is an L-type +140 and would be wrong for D termini).
+        nme_geo = geometry("NME")
+        nme_geo.psi_im1 = geo.psi_im1
+        add_residue(struc, nme_geo)
 
     return struc
 
