@@ -1357,15 +1357,47 @@ def initialize_res(residue: Union[Geo, str]) -> Structure:
     return struc
 
 
-def getReferenceResidue(structure: Structure, index) -> Residue:
-    """Returns the first (index = 0) or last (index = -1) residue of chain A model 0 of the given structure.
+def getReferenceResidue(
+    structure: Structure, index, model_id: int = 0, chain_id: str = "A"
+) -> Residue:
+    """Returns the first (index = 0) or last (index = -1) residue of the
+    requested chain and model of the given structure (chain A, model 0 by
+    default).
 
-    This function is a helper function that should not normally be called
-    directly."""
+    Raises ValueError when the model or chain is missing or the chain is
+    empty. This function is a helper function that should not normally be
+    called directly."""
 
-    # If the following line doesn't work we're in trouble.
-    # Likely initialize_res() wasn't called.
-    resRef = structure[0]["A"].child_list[index]
+    try:
+        model = structure[model_id]
+    except KeyError as error:
+        raise ValueError(
+            "Model {} not found in the structure".format(model_id)
+        ) from error
+    try:
+        chain = model[chain_id]
+    except KeyError as error:
+        available = [chain.id for chain in model.get_chains()]
+        raise ValueError(
+            "Chain {!r} not found in model {} (available chains: {})".format(
+                chain_id, model_id, available
+            )
+        ) from error
+    if not chain.child_list:
+        raise ValueError(
+            "Chain {!r} in model {} contains no residues".format(
+                chain_id, model_id
+            )
+        )
+    try:
+        resRef = chain.child_list[index]
+    except IndexError as error:
+        raise ValueError(
+            "Residue index {} is out of range for chain {!r} in model {} "
+            "({} residue(s))".format(
+                index, chain_id, model_id, len(chain.child_list)
+            )
+        ) from error
     name = resRef.get_resname()
 
     # If the residue is not an amino acid we're in trouble.
@@ -1380,14 +1412,20 @@ def getReferenceResidue(structure: Structure, index) -> Residue:
     return resRef
 
 
-def add_residue_from_geo(structure: Structure, geo: Geo) -> Structure:
-    """Adds a residue to chain A model 0 of the given structure, and
-    returns the new structure. The residue to be added is determined by
-    the geometry object given as second argument.
+def add_residue_from_geo(
+    structure: Structure, geo: Geo, model_id: int = 0, chain_id: str = "A"
+) -> Structure:
+    """Adds a residue to the requested chain and model of the given
+    structure (chain A, model 0 by default), and returns the new structure.
+    The residue to be added is determined by the geometry object given as
+    second argument.
 
     This function is a helper function and should not normally be called
     directly. Call add_residue() instead."""
-    resRef = getReferenceResidue(structure, -1)
+    resRef = getReferenceResidue(
+        structure, -1, model_id=model_id, chain_id=chain_id
+    )
+    chain = structure[model_id][chain_id]
     if resRef.get_resname() == "NME":
         raise ValueError("Cannot add a residue after NME: NME is a C-terminal cap.")
     if geo.residue_name == "ACE":
@@ -1395,6 +1433,11 @@ def add_residue_from_geo(structure: Structure, geo: Geo) -> Structure:
 
     segID = resRef.get_id()[1]
     segID += 1
+    if segID in chain:
+        raise ValueError(
+            "Cannot add residue number {}: chain {!r} already contains a "
+            "residue with that number".format(segID, chain_id)
+        )
 
     ##geometry to bring together residue
     peptide_bond = geo.peptide_bond
@@ -1461,7 +1504,7 @@ def add_residue_from_geo(structure: Structure, geo: Geo) -> Structure:
         )
     )
 
-    structure[0]["A"].add(res)
+    chain.add(res)
 
     # The ACE template N is only needed to place the first residue. Remove it
     # once the peptide bond has been built.
@@ -1469,11 +1512,12 @@ def add_residue_from_geo(structure: Structure, geo: Geo) -> Structure:
         del resRef["N"]
 
     if geo.residue_name == "NME":
-        first_res = structure[0]["A"][1]
-        if first_res.get_resname() == "ACE" and "N" in first_res:
-            del first_res["N"]
-        del structure[0]["A"][segID]["C"]
-        del structure[0]["A"][segID]["O"]
+        if chain.child_list:
+            first_res = chain.child_list[0]
+            if first_res.get_resname() == "ACE" and "N" in first_res:
+                del first_res["N"]
+        del res["C"]
+        del res["O"]
 
     return structure
 
@@ -1517,15 +1561,19 @@ def add_residue(
     phi: Optional[float] = None,
     psi_im1: Optional[float] = None,
     omega: Optional[float] = None,
+    *,
+    model_id: int = 0,
+    chain_id: str = "A",
 ) -> Structure:
-    """Adds a residue to chain A model 0 of the given structure, and
-    returns the new structure. The residue to be added can be specified
-    in two ways: either as a geometry object (in which case
-    the remaining arguments phi, psi_im1, and omega are ignored) or as a
-    single-letter amino-acid code. In the latter case, the optional
-    arguments phi, psi_im1, and omega override the corresponding backbone
-    angles of the amino acid's default geometry. Angles left as None keep
-    the geometry defaults, and omega is used as given when provided."""
+    """Adds a residue to the requested chain and model of the given
+    structure (chain A, model 0 by default), and returns the new structure.
+    The residue to be added can be specified in two ways: either as a
+    geometry object (in which case the remaining arguments phi, psi_im1, and
+    omega are ignored) or as a single-letter amino-acid code. In the latter
+    case, the optional arguments phi, psi_im1, and omega override the
+    corresponding backbone angles of the amino acid's default geometry.
+    Angles left as None keep the geometry defaults, and omega is used as
+    given when provided."""
 
     if isinstance(residue, Geo):
         geo = residue
@@ -1540,7 +1588,9 @@ def add_residue(
     else:
         raise ValueError("Invalid residue argument:", residue)
 
-    return add_residue_from_geo(structure, geo)
+    return add_residue_from_geo(
+        structure, geo, model_id=model_id, chain_id=chain_id
+    )
 
 
 def make_structure(
@@ -1597,15 +1647,28 @@ def make_structure_from_geos(geos: List[Geo]) -> Structure:
     return model_structure
 
 
-def add_terminal_OXT(structure: Structure, C_OXT_length: float = 1.23) -> Structure:
-    """Adds a terminal oxygen atom ('OXT') to the last residue of chain A model 0 of the given structure, and returns the new structure. The OXT atom object will be contained in the last residue object of the structure.
+def add_terminal_OXT(
+    structure: Structure,
+    C_OXT_length: float = 1.23,
+    *,
+    model_id: int = 0,
+    chain_id: str = "A",
+) -> Structure:
+    """Adds a terminal oxygen atom ('OXT') to the last residue of the
+    requested chain and model of the given structure (chain A, model 0 by
+    default), and returns the new structure. The OXT atom object will be
+    contained in the last residue object of the structure.
 
-    This function should be used only when the structure object is completed and no further residues need to be appended."""
+    This function should be used only when the structure object is completed
+    and no further residues need to be appended."""
 
     rad = 180.0 / math.pi
 
     # obtain last residue infomation
-    resRef = getReferenceResidue(structure, -1)
+    resRef = getReferenceResidue(
+        structure, -1, model_id=model_id, chain_id=chain_id
+    )
+    chain = structure[model_id][chain_id]
     res_name = resRef.get_resname()
     if res_name in ("ACE", "NME"):
         raise ValueError(f"Cannot add a terminal OXT to a capped residue: {res_name}.")
@@ -1644,7 +1707,7 @@ def add_terminal_OXT(structure: Structure, C_OXT_length: float = 1.23) -> Struct
     # modify last residue of the structure to contain the OXT atom
     resRef.add(OXT)
 
-    first_res = structure[0]["A"][1]
+    first_res = chain.child_list[0]
     if first_res.get_resname() == "ACE" and "N" in first_res:
         del first_res["N"]
 

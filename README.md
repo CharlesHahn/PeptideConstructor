@@ -13,7 +13,7 @@
 - [x] add D amino acids support
 - [x] add command-line interface support
 - [ ] add support of more amino acids
-- [ ] add support of adding amino acids to existing protein
+- [x] add support of adding amino acids to existing protein
 - [ ] add energy minimization or conformation optimization support
 - [ ] further more, add DNA/RNA support
 
@@ -127,6 +127,73 @@ from PeptideConstructor import seq2pep
 
 structure, capped_sequence = seq2pep("AKlsDe", cap=1, ss="a")
 ```
+
+## Extending an existing structure
+
+Residues can be appended to the C terminus of an existing chain with
+`append_residues` (a one-letter sequence) or `append_residue` (a single
+one-letter code or `Geometry` object). The structure is modified in place:
+
+```python
+from Bio.PDB import PDBIO, PDBParser
+from PeptideConstructor import append_residues, validate_structure
+
+structure = PDBParser(QUIET=True).get_structure("input", "input.pdb")
+append_residues(structure, "AG", chain_id="A", secondary_structure="l")
+
+report = validate_structure(structure)
+print(report.ok, report.summary())
+
+out = PDBIO()
+out.set_structure(structure)
+out.save("extended.pdb")
+```
+
+`validate_structure` checks the whole chain, so the report may also contain
+pre-existing deviations from the input structure itself (for example
+non-ideal bond lengths or missing atoms in the original PDB), which are not
+necessarily caused by the append. Prefer comparing the new terminus or the
+whole-chain result against the expected structure.
+
+Arguments mirror the builder: `chain_id`/`model_id` select the chain to
+extend, `secondary_structure` accepts the same presets (or one entry per
+appended residue), and `rotamers` maps 0-based indices in the appended
+sequence to rotamer angles. `append_residue` additionally accepts `phi`,
+`psi_im1` and `omega` overrides when the residue is given as a string, and
+`preserve_oxt` controls the terminal `OXT` (default `True`).
+
+Rules and limitations:
+
+- Only C-terminal extension is supported. The chain's last residue must be
+  one of the 20 standard amino acids and must contain `N`, `CA`, `C` and `O`;
+  `ACE`/`NME` caps, hetero residues and incomplete residues raise
+  `ValueError`. N-terminal extension, insertion into a chain, and
+  alternate-location handling are not implemented.
+- New residues are numbered consecutively from the old terminal residue
+  number + 1 and use an empty insertion code. Existing residues keep their
+  numbers; a number collision raises `ValueError`.
+- Appending necessarily changes the old terminal residue's carbonyl `O`: it
+  is recomputed so that the new peptide bond stays planar. If the old
+  terminus carries an `OXT`, it is removed (the old terminus is now
+  internal) and, when `preserve_oxt=True`, a new `OXT` is placed on the new
+  terminus; with `preserve_oxt=False` the new terminus gets no `OXT`. If the
+  old terminus had no `OXT`, none is added. All other existing atoms,
+  residue numbers, chains and models are left unchanged.
+- No energy minimization, geometry optimization or missing-atom repair is
+  performed. `NME` is not added automatically: use
+  `append_residue(structure, "NME")`, and pass `preserve_oxt=False` (or
+  remove the `OXT` first) when the old terminus has an `OXT`, because an
+  `OXT` cannot be preserved on an `NME` cap.
+- After appending, `validate_structure` can check the local geometry of the
+  new terminus or the whole chain when the complete sequence is supplied.
+  Passing structural checks does not imply energetic or conformational
+  stability.
+
+**Scientific boundary (P1).** This extension feature only places new
+residues using the same rigid peptide-bond geometry as the builder; it does
+not sample or optimize conformations, does not model protonation, solvation
+or environment effects, and makes no claim that the extended structure is
+physically realistic beyond the reported geometry checks.
 
 ## Scientific notes
 

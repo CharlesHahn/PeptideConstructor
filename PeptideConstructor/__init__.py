@@ -6,12 +6,16 @@ The package consists of the following Python modules:
 * PeptideBuilder
 * Geometry
 * PCcli
+* api
+* append
+* validation
 """
 
 __version__ = "0.2.1"
 from .PeptideBuilder import *
 from .Geometry import *
 from .api import build_peptide, seq2pep
+from .append import append_residue, append_residues
 
 
 def __getattr__(name):
