@@ -1,7 +1,7 @@
 """
 A simple example script demonstrating how to build peptide by PeptideConstructor.
 
-The script generates a peptide of "AKlsDe" in alpha-helix conformation, and it stores the peptide under the name "simple_example.pdb".
+The script generates a peptide of "AKlsDe" in alpha-helix conformation, and it stores the peptide under the name "simpleExample1.pdb".
 """
 
 import Bio.PDB
@@ -33,9 +33,10 @@ for geo in geo_list[1:]:
 
 ## add terminal oxygen (OXT) to the final amino acid
 ## if "NME" capping has been added, NO OXT should be added.
-PeptideBuilder.add_terminal_OXT(structure)
+if "NME" not in seq:
+    PeptideBuilder.add_terminal_OXT(structure)
 
-## save peptide structure to a pdb file
+## save peptide structure to simpleExample1.pdb
 out = Bio.PDB.PDBIO()
 out.set_structure(structure)
-out.save("simpleExample.pdb")
+out.save("simpleExample1.pdb")

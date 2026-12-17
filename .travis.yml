@@ -13,7 +13,7 @@ script:
   - pylint --rcfile=setup.cfg PeptideConstructor/ # lint code
   - mypy PeptideConstructor/ # check type annotations
   - black . --check # check formatting
-  - pytest # run tests
+  - pytest --cov=PeptideConstructor --cov-report=term-missing # run tests
 
 after_success:
   - codecov # submit coverage

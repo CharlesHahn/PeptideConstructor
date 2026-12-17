@@ -67,8 +67,44 @@ from .Geometry import (
 )
 
 
+__all__ = [
+    "calculateCoordinates",
+    "makeGly",
+    "makeAce",
+    "makeNme",
+    "makeAla",
+    "makeSer",
+    "makeCys",
+    "makeVal",
+    "makeIle",
+    "makeLeu",
+    "makeThr",
+    "makeArg",
+    "makeLys",
+    "makeAsp",
+    "makeAsn",
+    "makeGlu",
+    "makeGln",
+    "makeMet",
+    "makeHis",
+    "makePro",
+    "makePhe",
+    "makeTyr",
+    "makeTrp",
+    "make_res_of_type",
+    "initialize_res",
+    "getReferenceResidue",
+    "add_residue_from_geo",
+    "make_extended_structure",
+    "add_residue",
+    "make_structure",
+    "make_structure_from_geos",
+    "add_terminal_OXT",
+]
+
+
 def calculateCoordinates(
-    refA: Residue, refB: Residue, refC: Residue, L: float, ang: float, di: float
+    refA: Atom, refB: Atom, refC: Atom, L: float, ang: float, di: float
 ) -> np.ndarray:
     AV = refA.get_vector()
     BV = refB.get_vector()
@@ -1253,7 +1289,7 @@ def make_res_of_type(segID: int, N, CA, C, O, geo: Geo) -> Residue:
     elif isinstance(geo, TrpGeo) or isinstance(geo, DTrpGeo):
         res = makeTrp(segID, N, CA, C, O, geo)
     else:
-        res = makeGly(segID, N, CA, C, O, geo)
+        raise TypeError(f"Unsupported geometry type: {type(geo).__name__}")
     return res
 
 
@@ -1270,8 +1306,10 @@ def initialize_res(residue: Union[Geo, str]) -> Structure:
     else:
         raise ValueError("Invalid residue argument:", residue)
 
+    if geo.residue_name == "NME":
+        raise ValueError("NME is a C-terminal cap and cannot initialize a peptide.")
+
     segID = 1
-    AA = geo.residue_name
     CA_N_length = geo.CA_N_length
     CA_C_length = geo.CA_C_length
     N_CA_C_angle = geo.N_CA_C_angle
@@ -1336,7 +1374,8 @@ def getReferenceResidue(structure: Structure, index) -> Residue:
     if name in ["ACE", "NME"]:
         pass
     else:
-        assert is_aa(resRef)
+        if not is_aa(resRef):
+            raise ValueError("Reference residue is not an amino acid")
 
     return resRef
 
@@ -1349,7 +1388,11 @@ def add_residue_from_geo(structure: Structure, geo: Geo) -> Structure:
     This function is a helper function and should not normally be called
     directly. Call add_residue() instead."""
     resRef = getReferenceResidue(structure, -1)
-    AA = geo.residue_name
+    if resRef.get_resname() == "NME":
+        raise ValueError("Cannot add a residue after NME: NME is a C-terminal cap.")
+    if geo.residue_name == "ACE":
+        raise ValueError("ACE is an N-terminal cap and can only initialize a peptide.")
+
     segID = resRef.get_id()[1]
     segID += 1
 
@@ -1402,24 +1445,16 @@ def add_residue_from_geo(structure: Structure, geo: Geo) -> Structure:
 
     res = make_res_of_type(segID, N, CA, C, O, geo)
 
+    # The previous residue's carbonyl O is rebuilt using the new residue's N
+    # as reference; the 180 degree dihedral keeps the peptide bond planar.
     resRef["O"].set_coord(
         calculateCoordinates(
             res["N"], resRef[CA_name], resRef["C"], C_O_length, CA_C_O_angle, 180.0
         )
     )
 
-    ghost = Atom(
-        "N",
-        calculateCoordinates(
-            res["N"], res[new_CA_name], res["C"], peptide_bond, CA_C_N_angle, psi_im1
-        ),
-        0.0,
-        0.0,
-        " ",
-        "N",
-        0,
-        "N",
-    )
+    # The new residue's carbonyl O is likewise placed with a 180 degree
+    # dihedral so the peptide bond stays planar.
     res["O"].set_coord(
         calculateCoordinates(
             res["N"], res[new_CA_name], res["C"], C_O_length, CA_C_O_angle, 180.0
@@ -1428,9 +1463,15 @@ def add_residue_from_geo(structure: Structure, geo: Geo) -> Structure:
 
     structure[0]["A"].add(res)
 
+    # The ACE template N is only needed to place the first residue. Remove it
+    # once the peptide bond has been built.
+    if resRef.get_resname() == "ACE" and "N" in resRef:
+        del resRef["N"]
+
     if geo.residue_name == "NME":
-        if structure[0]["A"][1].get_resname() == "ACE":
-            del structure[0]["A"][1]["N"]
+        first_res = structure[0]["A"][1]
+        if first_res.get_resname() == "ACE" and "N" in first_res:
+            del first_res["N"]
         del structure[0]["A"][segID]["C"]
         del structure[0]["A"][segID]["O"]
 
@@ -1442,6 +1483,9 @@ def make_extended_structure(AA_chain: str, capping: bool = False) -> Structure:
     conformation. The argument AA_chain holds the sequence of amino
     acids to be used, while capping can be set to True in order to
     cap the peptide with both ACE and NME residues."""
+    if not AA_chain:
+        raise ValueError("AA_chain must not be empty.")
+
     if capping:
         geo = geometry("ACE")
         start = 0
@@ -1464,26 +1508,30 @@ def make_extended_structure(AA_chain: str, capping: bool = False) -> Structure:
 
 
 def add_residue(
-    structure: Structure, residue: Union[Geo, str], phi=-120, psi_im1=140, omega=-370
+    structure: Structure,
+    residue: Union[Geo, str],
+    phi: Optional[float] = None,
+    psi_im1: Optional[float] = None,
+    omega: Optional[float] = None,
 ) -> Structure:
     """Adds a residue to chain A model 0 of the given structure, and
     returns the new structure. The residue to be added can be specified
     in two ways: either as a geometry object (in which case
     the remaining arguments phi, psi_im1, and omega are ignored) or as a
     single-letter amino-acid code. In the latter case, the optional
-    arguments phi, psi_im1, and omega specify the corresponding backbone
-    angles.
-
-    When omega is specified, it needs to be a value greater than or equal
-    to -360. Values below -360 are ignored."""
+    arguments phi, psi_im1, and omega override the corresponding backbone
+    angles of the amino acid's default geometry. Angles left as None keep
+    the geometry defaults, and omega is used as given when provided."""
 
     if isinstance(residue, Geo):
         geo = residue
     elif isinstance(residue, str):
         geo = geometry(residue)
-        geo.phi = phi
-        geo.psi_im1 = psi_im1
-        if omega > -361:
+        if phi is not None:
+            geo.phi = phi
+        if psi_im1 is not None:
+            geo.psi_im1 = psi_im1
+        if omega is not None:
             geo.omega = omega
     else:
         raise ValueError("Invalid residue argument:", residue)
@@ -1501,6 +1549,23 @@ def make_structure(
     the second amino acid in the chain*. The argument
     omega (optional) holds a list of omega angles, also starting from
     the second amino acid in the chain."""
+    if not AA_chain:
+        raise ValueError("AA_chain must not be empty.")
+    n_angles = len(AA_chain) - 1
+    if len(phi) < n_angles:
+        raise ValueError(
+            "phi must contain at least one angle for each residue after the first."
+        )
+    if len(psi_im1) < n_angles:
+        raise ValueError(
+            "psi_im1 must contain at least one angle for each residue after the first."
+        )
+    if omega is not None and len(omega) > 0 and len(omega) < n_angles:
+        raise ValueError(
+            "omega must contain one angle for each residue after the first "
+            "when provided."
+        )
+
     geo = geometry(AA_chain[0])
     struc = initialize_res(geo)
 
@@ -1518,6 +1583,9 @@ def make_structure(
 
 def make_structure_from_geos(geos: List[Geo]) -> Structure:
     """Creates a structure out of a list of geometry objects."""
+    if not geos:
+        raise ValueError("geos must not be empty.")
+
     model_structure = initialize_res(geos[0])
     for i in range(1, len(geos)):
         add_residue(model_structure, geos[i])
@@ -1534,6 +1602,18 @@ def add_terminal_OXT(structure: Structure, C_OXT_length: float = 1.23) -> Struct
 
     # obtain last residue infomation
     resRef = getReferenceResidue(structure, -1)
+    res_name = resRef.get_resname()
+    if res_name in ("ACE", "NME"):
+        raise ValueError(f"Cannot add a terminal OXT to a capped residue: {res_name}.")
+    missing_atoms = [name for name in ("N", "CA", "C", "O") if name not in resRef]
+    if missing_atoms:
+        missing = ", ".join(missing_atoms)
+        raise ValueError(
+            f"Cannot add a terminal OXT: residue is missing atom(s) {missing}."
+        )
+    if "OXT" in resRef:
+        raise ValueError("Cannot add a terminal OXT: residue already has an OXT atom.")
+
     N_resRef = resRef["N"]
     CA_resRef = resRef["CA"]
     C_resRef = resRef["C"]
@@ -1560,7 +1640,8 @@ def add_terminal_OXT(structure: Structure, C_OXT_length: float = 1.23) -> Struct
     # modify last residue of the structure to contain the OXT atom
     resRef.add(OXT)
 
-    if structure[0]["A"][1].get_resname() == "ACE":
-        del structure[0]["A"][1]["N"]
+    first_res = structure[0]["A"][1]
+    if first_res.get_resname() == "ACE" and "N" in first_res:
+        del first_res["N"]
 
     return structure

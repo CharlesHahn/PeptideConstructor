@@ -21,6 +21,7 @@ from PeptideConstructor.Geometry import (
     ValGeo,
 )
 from PeptideConstructor import Geometry
+import pytest
 
 # test all geometries for correct parameters
 def test_geometry_A():
@@ -662,3 +663,51 @@ def test_geometry_Y():
     assert g.phi == -120
     assert g.psi_im1 == 140
     assert g.residue_name == "Y"
+
+
+def test_geometry_g_residue_name():
+    g = Geometry.geometry("g")
+    assert g.residue_name == "g"
+
+
+def test_geometry_invalid_code_raises_value_error():
+    with pytest.raises(ValueError, match="Invalid amino acid"):
+        Geometry.geometry("X")
+
+
+def test_input_rotamers_val_short_list_keeps_defaults():
+    g = Geometry.geometry("V")
+    g.inputRotamers([10.0])
+    assert g.N_CA_CB_CG1_diangle == 177.2
+    assert g.N_CA_CB_CG2_diangle == -63.3
+
+
+def test_input_rotamers_ile_short_list_keeps_defaults():
+    g = Geometry.geometry("I")
+    g.inputRotamers([10.0, 20.0])
+    assert g.N_CA_CB_CG1_diangle == 59.7
+    assert g.N_CA_CB_CG2_diangle == -61.6
+    assert g.CA_CB_CG1_CD1_diangle == 169.8
+
+
+def test_input_rotamers_thr_short_list_keeps_defaults():
+    g = Geometry.geometry("T")
+    g.inputRotamers([50.0])
+    assert g.N_CA_CB_OG1_diangle == 60.0
+    assert g.N_CA_CB_CG2_diangle == -60.3
+    assert not hasattr(g, "N_CA_CB_OG2_diangle")
+
+
+def test_input_rotamers_thr_full_list_sets_og1_and_cg2():
+    g = Geometry.geometry("T")
+    g.inputRotamers([50.0, 70.0])
+    assert g.N_CA_CB_OG1_diangle == 50.0
+    assert g.N_CA_CB_CG2_diangle == 70.0
+    assert not hasattr(g, "N_CA_CB_OG2_diangle")
+
+
+def test_input_rotamers_dval_short_list_keeps_defaults():
+    g = Geometry.geometry("v")
+    g.inputRotamers([10.0])
+    assert g.N_CA_CB_CG1_diangle == -177.2
+    assert g.N_CA_CB_CG2_diangle == 63.3

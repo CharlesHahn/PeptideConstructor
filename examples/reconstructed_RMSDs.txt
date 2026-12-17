@@ -1,1 +1,1 @@
-PDB-ID		lengthPhi-Psi-50	Phi-Psi-150	Phi-Psi	Phi-Psi-Omega-50	Phi-Psi-Omega-150	Phi-Psi-Omega	All-Angles-50	All-Angles-150	All-Angles	Backbone-50	Backbone-150	Backbone
+PDB-ID	length	Phi-Psi-50	Phi-Psi-150	Phi-Psi	Phi-Psi-Omega-50	Phi-Psi-Omega-150	Phi-Psi-Omega	All-Angles-50	All-Angles-150	All-Angles	Backbone-50	Backbone-150	Backbone

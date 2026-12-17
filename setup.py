@@ -1,3 +1,5 @@
+import re
+
 from setuptools import setup
 
 
@@ -21,8 +23,9 @@ with open("PeptideConstructor/__init__.py", "r") as f:
     init = f.readlines()
 
 for line in init:
-    if "__version__" in line:
-        __version__ = line.split('"')[-2]
+    version_match = re.search(r'^__version__\s*=\s*["\']([^"\']+)', line)
+    if version_match:
+        __version__ = version_match.group(1)
 
 setup(
     name="PeptideConstructor",
@@ -35,8 +38,11 @@ setup(
     url="https://github.com/CharlesHahn/PeptideConstructor",
     download_url="https://github.com/CharlesHahn/PeptideConstructor/releases",
     platforms="cross-platform",
+    license="MIT",
+    license_files=["LICENSE.txt"],
     packages=["PeptideConstructor"],
     install_requires=INSTALL_REQUIRES,
+    python_requires=">=3.7",
     extras_require={
         "test": TEST_REQUIRES + INSTALL_REQUIRES,
     },

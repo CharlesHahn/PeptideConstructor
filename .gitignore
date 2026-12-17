@@ -21,3 +21,5 @@ build
 
 PeptideConstructor/*.pdb
 examples/*.pdb
+!tests/pdbs/*.pdb
+!examples/PDBs/*.pdb

@@ -33,26 +33,9 @@ resdict = {
     "TYR": "Y",
 }
 
-PDBdir = "PDBs"
-
-
-def build_linear_model(pdb_filename):
-    parser = PDBParser()
-    structure = parser.get_structure("sample", Path(PDBdir, pdb_filename))
-    model = structure[0]
-    chain = model["A"]
-    model_structure_geo = []
-    for res in chain:
-        if res.get_resname() in resdict.keys():
-            tempgeo = Geometry.geometry(resdict[res.get_resname()])
-            model_structure_geo.append(tempgeo)
-    model_structure = PeptideBuilder.initialize_res(model_structure_geo[0])
-    for i in range(1, len(model_structure_geo)):
-        model_structure = PeptideBuilder.add_residue(
-            model_structure, model_structure_geo[i]
-        )
-
-    return model_structure
+BASE_DIR = Path(__file__).resolve().parent
+PDBdir = BASE_DIR / "PDBs"
+OUTPUT_FILE = BASE_DIR / "reconstructed_RMSDs.txt"
 
 
 def make_pdb_file(struct, file_nom):
@@ -71,9 +54,7 @@ def build_backbone_model(pdb_filename):
     prev = "0"
     N_prev = "0"
     CA_prev = "0"
-    CO_prev = "0"
     ##O_prev="0"
-    prev_res = ""
     rad = 180.0 / math.pi
     for res in chain:
         if res.get_resname() in resdict.keys():
@@ -141,8 +122,6 @@ def build_all_angles_model(pdb_filename):
     prev = "0"
     N_prev = "0"
     CA_prev = "0"
-    CO_prev = "0"
-    prev_res = ""
     rad = 180.0 / math.pi
     for res in chain:
         if res.get_resname() in resdict.keys():
@@ -353,11 +332,19 @@ test_structures = [
     "7tim",
 ]
 
-f_out = open("reconstructed_RMSDs.txt", "w")
-f_out.write(
-    "PDB-ID\t\tlengthPhi-Psi-50\tPhi-Psi-150\tPhi-Psi\tPhi-Psi-Omega-50\tPhi-Psi-Omega-150\tPhi-Psi-Omega\tAll-Angles-50\tAll-Angles-150\tAll-Angles\tBackbone-50\tBackbone-150\tBackbone\n"
-)
-for i in test_structures:
-    print(i)
-    f_out.write(test_PeptideBuilder(i))
-f_out.close()
+
+def main():
+    with open(OUTPUT_FILE, "w") as f_out:
+        f_out.write(
+            "PDB-ID\tlength\tPhi-Psi-50\tPhi-Psi-150\tPhi-Psi\t"
+            "Phi-Psi-Omega-50\tPhi-Psi-Omega-150\tPhi-Psi-Omega\t"
+            "All-Angles-50\tAll-Angles-150\tAll-Angles\t"
+            "Backbone-50\tBackbone-150\tBackbone\n"
+        )
+        for pdb_code in test_structures:
+            print(pdb_code)
+            f_out.write(test_PeptideBuilder(pdb_code))
+
+
+if __name__ == "__main__":
+    main()

@@ -34,8 +34,31 @@ def seq2pep(sequence: str, cap: int = 0, ss: str = "l") -> Tuple[Structure, list
             la : left hand helix
             lb : mirror inverted beta sheet.
 
+    Note : the secondary structure presets apply the same backbone dihedrals to
+    every residue. For D-rich peptides, the left-handed presets (la/lb) or
+    per-residue settings in PeptideBuilder are usually more appropriate.
+
     return : pep : a peptide structure (class of Biopython); seq : list of AA
+
+    raise : ValueError if the sequence is empty or cap/ss is not supported.
     """
+
+    if not sequence:
+        raise ValueError("Peptide sequence must not be empty")
+    if cap not in (0, 1, 2, 3):
+        raise ValueError("cap must be one of 0, 1, 2 or 3")
+    if ss not in ("l", "a", "b", "la", "lb"):
+        raise ValueError("ss must be one of 'l', 'a', 'b', 'la' or 'lb'")
+
+    ## warn when a right-handed preset is applied to D amino acids
+    if ss in ("a", "b") and any(amino_acid.islower() for amino_acid in sequence):
+        print(
+            "\n=== Warning : the '{}' preset applies the same right-handed backbone "
+            "dihedrals (phi/psi_im1) to every residue, including D amino acids. "
+            "D-rich peptides are usually better built with the 'la' or 'lb' presets, "
+            "or by setting phi/psi_im1 for each residue at the PeptideBuilder level. "
+            "No dihedral angles have been changed automatically. ===\n".format(ss)
+        )
 
     ## deal with the sequence
     seq = [sequence[i] for i in range(len(sequence))]
@@ -110,28 +133,36 @@ def main():
     args = parser.parse_args()
 
     ## convert sequence to peptide
-    pep, seq = seq2pep(args.s, args.cap, args.ss)
+    try:
+        pep, seq = seq2pep(args.s, args.cap, args.ss)
+    except ValueError as e:
+        parser.error(str(e))
 
     ## write peptide structure to pdb file
-    out = Bio.PDB.PDBIO()
-    out.set_structure(pep)
-    out.save(args.o)
+    try:
+        out = Bio.PDB.PDBIO()
+        out.set_structure(pep)
+        out.save(args.o)
 
-    ## add sequence infomation into pdb file
-    with open(args.o, "r") as fo:
-        pdb_content = fo.read()
-    with open(args.o, "w") as fo:
-        fo.write(
-            "USER  Sequence : {} \n".format(
-                "-".join([str(i + 1) + seq[i] for i in range(len(seq))])
+        ## add sequence information into pdb file
+        with open(args.o, "r") as fo:
+            pdb_content = fo.read()
+        with open(args.o, "w") as fo:
+            fo.write(
+                "USER  Sequence : {} \n".format(
+                    "-".join([str(i + 1) + seq[i] for i in range(len(seq))])
+                )
             )
-        )
-        fo.write("USER  generated at {} \n".format(time.strftime("%Y-%m-%d %H:%m:%S")))
-        fo.write(pdb_content)
+            fo.write(
+                "USER  generated at {} \n".format(time.strftime("%Y-%m-%d %H:%M:%S"))
+            )
+            fo.write(pdb_content)
+    except OSError as e:
+        parser.error(str(e))
 
     ## print ending message
     print(
-        " ==> Peptide {} has been generated and saved in {} in current directory. \n ==> May you good day !".format(
+        " ==> Peptide {} has been generated and saved to {}. \n ==> May you good day !".format(
             "-".join([str(i + 1) + seq[i] for i in range(len(seq))]), args.o
         )
     )

@@ -11,3 +11,11 @@ The package consists of the following Python modules:
 __version__ = "0.2.1"
 from .PeptideBuilder import *
 from .Geometry import *
+
+
+def __getattr__(name):
+    if name == "PCcli":
+        from importlib import import_module
+
+        return import_module(".PCcli", __name__)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

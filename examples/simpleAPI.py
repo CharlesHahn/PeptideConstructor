@@ -12,26 +12,24 @@ from PeptideConstructor.PCcli import seq2pep
 ## initialize the sequence
 sequence = "AKlsDe"
 
-## seq2pep need 3 parameters:
-##     - sequence : the sequence of peptide
-##     - capping  : 0 for no cappings, default
-##                  1 for cappings
-##                  3 for adding ACE at N terminal
-##                  4 for adding NME at C terminal
-##     - ss       : secondary structure
-##                  l for linear peptide, default
-##                  a for alpha helix
-##                  b for beta sheet
-##                  la for left hand helix
-##                  lb for mirror inverted beta sheet
-## seq2pep returns two variable:
+## seq2pep accepts two optional arguments in addition to the sequence:
+##     - cap : 0 for no capping, default
+##             1 for capping at both terminals (ACE and NME)
+##             2 for adding ACE at the N terminal
+##             3 for adding NME at the C terminal
+##     - ss  : secondary structure
+##             l for linear peptide, default
+##             a for alpha helix
+##             b for beta sheet
+##             la for left hand helix
+##             lb for mirror inverted beta sheet
+## seq2pep returns two variables:
 ##     - peptide structure
 ##     - sequence in list format
 structure, seq = seq2pep(sequence, 0, "a")
 
-## if you do not need to assign secondary structure,
-## you can use seq2pep in a simple way which produce a linear peptide
-structure, seq = seq2pep(sequence)
+## if you do not need to assign secondary structure, seq2pep builds a linear
+## peptide by default: structure, seq = seq2pep(sequence)
 
 ## save structure to pdb file
 out = Bio.PDB.PDBIO()
