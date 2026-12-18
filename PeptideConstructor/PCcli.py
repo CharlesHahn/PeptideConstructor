@@ -13,8 +13,10 @@ import csv
 import io
 import json
 import math
+import numbers
 import os
 import re
+import stat
 import sys
 import tempfile
 import time
@@ -51,10 +53,15 @@ _ONE_LETTER_RE = re.compile(r"^[A-Za-z]$")
 _CAPS = ("ACE", "NME")
 _CUSTOM_PREFIX = "custom:"
 _CCD_PREFIX = "ccd:"
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
 
 class CLIError(Exception):
     """Expected command-line error: printed as ``error: ...`` with exit code 1."""
+
+
+class _StrictJSONError(ValueError):
+    """Strict JSON parse failure (duplicate key or non-finite number)."""
 
 
 @dataclass
@@ -113,6 +120,12 @@ class _BuildInputs:
 
 def _print_error(message: str) -> None:
     print("error: {}".format(message), file=sys.stderr)
+
+
+def _sanitize_display(value: Any) -> str:
+    """Replace control characters/line breaks so display output stays one line."""
+    text = "" if value is None else str(value)
+    return _CONTROL_CHARS_RE.sub(" ", text)
 
 
 def _format_suggestions(suggestions: Sequence[str]) -> str:
@@ -190,8 +203,8 @@ def _format_provenance(provenance: Any) -> str:
                 continue
             if value not in (None, ""):
                 parts.append("{}={}".format(key, value))
-        return ", ".join(parts) if parts else "none"
-    return str(provenance)
+        return _sanitize_display(", ".join(parts) if parts else "none")
+    return _sanitize_display(provenance)
 
 
 def _json_safe(value: Any) -> Any:
@@ -200,8 +213,30 @@ def _json_safe(value: Any) -> Any:
         return {str(key): _json_safe(item) for key, item in value.items()}
     if isinstance(value, (list, tuple, set)):
         return [_json_safe(item) for item in value]
-    if isinstance(value, float):
-        return value if math.isfinite(value) else None
+    if isinstance(value, bool):
+        return bool(value)
+    if isinstance(value, numbers.Integral):
+        return int(value)
+    if isinstance(value, numbers.Real):
+        try:
+            numeric = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return numeric if math.isfinite(numeric) else None
+    module = type(value).__module__
+    if module == "numpy" or module.startswith("numpy."):
+        dtype = getattr(value, "dtype", None)
+        kind = getattr(dtype, "kind", "") if dtype is not None else ""
+        if kind in ("i", "u"):
+            return int(value)
+        if kind == "f":
+            try:
+                numeric = float(value)
+            except (TypeError, ValueError, OverflowError):
+                return None
+            return numeric if math.isfinite(numeric) else None
+        if kind == "b":
+            return bool(value)
     return value
 
 
@@ -277,13 +312,28 @@ def _dedupe_strings(items: Sequence[str]) -> List[str]:
     return result
 
 
+def _dedupe_residue_paths(items: Sequence[str]) -> List[str]:
+    """Dedupe residue files by normalized path identity, keeping first spelling."""
+    seen = set()
+    result = []
+    for item in items:
+        if isinstance(item, str) and item.strip():
+            key = ("path", _path_identity(item))
+        else:
+            key = ("raw", str(item))
+        if key not in seen:
+            seen.add(key)
+            result.append(item)
+    return result
+
+
 # ---------------------------------------------------------------------------
 # Catalog loading and PDB/file helpers
 # ---------------------------------------------------------------------------
 
 
 def _load_catalog(residue_files: Optional[Sequence[str]]) -> ResidueCatalog:
-    paths = _dedupe_strings(list(residue_files or []))
+    paths = _dedupe_residue_paths(list(residue_files or []))
     if not paths:
         return ResidueCatalog.default()
     for path in paths:
@@ -329,9 +379,39 @@ def _structure_to_pdb_text(structure: Any) -> str:
         raise CLIError("could not serialize PDB content: {}".format(exc)) from exc
 
 
+def _has_trailing_path_separator(path: Any) -> bool:
+    text = str(path)
+    separators = [os.sep]
+    if os.altsep:
+        separators.append(os.altsep)
+    return any(text.endswith(separator) for separator in separators)
+
+
+def _default_output_mode() -> int:
+    current = os.umask(0)
+    try:
+        return 0o666 & ~current
+    finally:
+        os.umask(current)
+
+
+def _target_output_mode(target: Path) -> int:
+    try:
+        info = os.lstat(str(target))
+    except OSError:
+        return _default_output_mode()
+    if stat.S_ISREG(info.st_mode):
+        return stat.S_IMODE(info.st_mode)
+    return _default_output_mode()
+
+
 def _ensure_parent_dir(path: Any, what: str) -> None:
     if path is None or not str(path).strip():
         raise CLIError("{} path must not be empty".format(what))
+    if _has_trailing_path_separator(path):
+        raise CLIError(
+            "{} path must not end with a path separator: '{}'".format(what, path)
+        )
     target = Path(str(path))
     if target.exists() and target.is_dir():
         raise CLIError("{} path is a directory: '{}'".format(what, path))
@@ -405,6 +485,10 @@ def _check_build_path_collisions(inputs: _BuildInputs) -> None:
 def _write_text_atomic(path: Any, content: str, what: str = "output") -> None:
     _ensure_parent_dir(path, what)
     target = Path(str(path))
+    # Policy: os.replace() replaces an existing symlink itself rather than
+    # following it (path collision guards use realpath); a symlink target is
+    # not treated as a regular file for mode preservation.
+    mode = _target_output_mode(target)
     temp_path = None
     try:
         fd, temp_name = tempfile.mkstemp(
@@ -415,6 +499,7 @@ def _write_text_atomic(path: Any, content: str, what: str = "output") -> None:
         temp_path = temp_name
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(content)
+        os.chmod(temp_name, mode)
         os.replace(temp_name, str(target))
         temp_path = None
     except OSError as exc:
@@ -517,9 +602,9 @@ def _resolve_known_token(
             resolved_key=equivalent if equivalent is not None else "",
             pdb_name=pdb_name or "",
             chirality=chirality,
-            parent=None,
-            method=None,
-            site=None,
+            parent=entry.get("parent"),
+            method=entry.get("method"),
+            site=entry.get("site"),
             equivalent_to=equivalent,
             provenance=_provenance_to_dict(entry.get("provenance")),
         )
@@ -633,13 +718,14 @@ def _parse_sequence_value(
             raise CLIError("{}sequence must not contain an empty residue list".format(prefix))
         meta_index = _metadata_index(catalog)
         tokens = []
-        for index, token in enumerate(value):
-            if not isinstance(token, str):
+        for index, raw_token in enumerate(value):
+            if not isinstance(raw_token, str):
                 raise CLIError(
                     "{}residues[{}] must be a string residue token, got {}".format(
-                        prefix, index, type(token).__name__
+                        prefix, index, type(raw_token).__name__
                     )
                 )
+            token = raw_token.strip()
             tokens.append(
                 _parse_token(token, index, catalog, meta_index, prefix)
             )
@@ -647,7 +733,7 @@ def _parse_sequence_value(
         standard_only = all(info.kind == "standard" for info in tokens)
         return _ParsedSequence(
             api_sequence=tokens_list,
-            input_value=list(tokens_list),
+            input_value=list(value),
             tokens=tokens,
             is_legacy=False,
             standard_only=standard_only,
@@ -659,20 +745,27 @@ def _parse_sequence_value(
                 prefix, type(value).__name__
             )
         )
-    if not value.strip():
+    stripped = value.strip()
+    if not stripped:
         raise CLIError("{}sequence must not be empty".format(prefix))
 
-    if _ASCII_LETTERS_RE.match(value):
-        # Historical one-letter sequence mode: pass the raw string untouched.
+    if _ASCII_LETTERS_RE.fullmatch(stripped):
+        # Historical one-letter sequence mode; validate every character so bad
+        # letters report a 1-based position and catalog suggestions, then pass
+        # the stripped letters-only string through unchanged.
+        meta_index = _metadata_index(catalog)
+        tokens = [
+            _parse_token(char, index, catalog, meta_index, prefix)
+            for index, char in enumerate(stripped)
+        ]
         return _ParsedSequence(
-            api_sequence=value,
+            api_sequence=stripped,
             input_value=value,
-            tokens=[],
+            tokens=tokens,
             is_legacy=True,
             standard_only=True,
         )
 
-    stripped = value.strip()
     raw_tokens = _TOKEN_SPLIT_RE.split(stripped)
     if all(token == "" for token in raw_tokens):
         raise CLIError(
@@ -703,18 +796,11 @@ def _legacy_residue_infos(
     catalog: Any,
     prefix: str = "",
 ) -> List[_ResidueInfo]:
-    infos = []
-    for index, char in enumerate(sequence_string):
-        try:
-            catalog.resolve_key(char)
-        except ValueError as exc:
-            raise CLIError(
-                "{}invalid residue {!r} at position {}: {}".format(
-                    prefix, char, index + 1, exc
-                )
-            ) from exc
-        infos.append(_standard_info(char, index, catalog))
-    return infos
+    meta_index = _metadata_index(catalog)
+    return [
+        _parse_token(char, index, catalog, meta_index, prefix)
+        for index, char in enumerate(sequence_string)
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -763,6 +849,57 @@ def _parse_cli_ss(value: Optional[str], n_residues: int) -> Optional[Any]:
 # ---------------------------------------------------------------------------
 
 
+def _json_object_no_duplicates(pairs: Sequence[Tuple[str, Any]]) -> Dict[str, Any]:
+    result: Dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise _StrictJSONError("duplicate JSON key '{}'".format(key))
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(token: str) -> Any:
+    raise _StrictJSONError(
+        "non-finite JSON constant '{}' is not allowed".format(token)
+    )
+
+
+def _strict_json_float(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):
+        raise _StrictJSONError(
+            "non-finite JSON number '{}' is not allowed".format(text)
+        )
+    return value
+
+
+def _find_non_finite_json(value: Any) -> Optional[str]:
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        for item in value.values():
+            found = _find_non_finite_json(item)
+            if found is not None:
+                return found
+    elif isinstance(value, list):
+        for item in value:
+            found = _find_non_finite_json(item)
+            if found is not None:
+                return found
+    return None
+
+
+def _is_non_finite_number(value: Any) -> bool:
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        return False
+    if isinstance(value, numbers.Integral):
+        return False
+    try:
+        return not math.isfinite(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return True
+
+
 def _load_spec(path: str) -> Dict[str, Any]:
     if not path or not str(path).strip():
         raise CLIError("spec path must not be empty")
@@ -772,11 +909,27 @@ def _load_spec(path: str) -> Dict[str, Any]:
         raise CLIError("spec path is not a regular file: '{}'".format(path))
     try:
         with open(path, "r", encoding="utf-8") as handle:
-            data = json.load(handle)
+            data = json.load(
+                handle,
+                object_pairs_hook=_json_object_no_duplicates,
+                parse_constant=_reject_json_constant,
+                parse_float=_strict_json_float,
+            )
     except json.JSONDecodeError as exc:
         raise CLIError("invalid JSON in spec file '{}': {}".format(path, exc)) from exc
+    except UnicodeDecodeError as exc:
+        raise CLIError("invalid UTF-8 in spec file '{}': {}".format(path, exc)) from exc
+    except _StrictJSONError as exc:
+        raise CLIError("invalid spec file '{}': {}".format(path, exc)) from exc
     except OSError as exc:
         raise CLIError("could not read spec file '{}': {}".format(path, exc)) from exc
+    non_finite = _find_non_finite_json(data)
+    if non_finite is not None:
+        raise CLIError(
+            "invalid spec file '{}': non-finite number '{}' is not allowed".format(
+                path, non_finite
+            )
+        )
     if not isinstance(data, dict):
         raise CLIError("spec file '{}' must contain a JSON object".format(path))
 
@@ -830,6 +983,17 @@ def _load_spec(path: str) -> Dict[str, Any]:
                 "spec file '{}': 'secondary_structure' must be a preset string or "
                 "a list of preset strings and/or [phi, psi_im1] pairs".format(path)
             )
+        if isinstance(secondary, list):
+            for index, entry in enumerate(secondary):
+                if isinstance(entry, (list, tuple)) and len(entry) == 2:
+                    for slot, part in enumerate(entry):
+                        if _is_non_finite_number(part):
+                            raise CLIError(
+                                "spec file '{}': 'secondary_structure[{}]' pair "
+                                "value at slot {} must be finite".format(
+                                    path, index, slot
+                                )
+                            )
         spec["secondary_structure"] = secondary
     if "residue_files" in data:
         residue_files = data["residue_files"]
@@ -899,7 +1063,7 @@ def _resolve_build_inputs(args: argparse.Namespace) -> _BuildInputs:
         residue_files.extend(spec.get("residue_files", []))
     if args.residue_file:
         residue_files.extend(args.residue_file)
-    residue_files = _dedupe_strings(residue_files)
+    residue_files = _dedupe_residue_paths(residue_files)
 
     spec_validate = spec.get("validate", True) if spec is not None else True
     validation_enabled = (not args.no_validate) and bool(spec_validate)
@@ -930,6 +1094,11 @@ def _wrap_user_record(
     break_delimiters: Sequence[str],
     width: int = 80,
 ) -> List[str]:
+    if _CONTROL_CHARS_RE.search(content):
+        raise CLIError(
+            "refusing to write PDB USER {} record with embedded control "
+            "characters".format(label)
+        )
     prefix = "USER  {} : ".format(label)
     available = width - len(prefix)
     if available < 1:
@@ -1001,14 +1170,20 @@ def _build_pdb_header(
     label_entries = [
         "{}{}".format(index + 1, key) for index, key in enumerate(capped_sequence)
     ]
+    sequence_content = "-".join(label_entries)
+    if _CONTROL_CHARS_RE.search(sequence_content):
+        raise CLIError(
+            "refusing to write PDB USER Sequence record with embedded control "
+            "characters"
+        )
     if standard_only:
         return (
-            "USER  Sequence : {} \n".format("-".join(label_entries))
+            "USER  Sequence : {} \n".format(sequence_content)
             + "USER  generated at {} \n".format(timestamp)
         )
 
     lines = _wrap_user_record(
-        "Residues", "-".join(label_entries), break_delimiters=("-",)
+        "Residues", sequence_content, break_delimiters=("-",)
     )
     map_content = "; ".join(_build_map_entries(token_infos, cap))
     lines += _wrap_user_record(
@@ -1137,10 +1312,9 @@ def _command_build(args: argparse.Namespace) -> int:
         if report.warnings:
             print(report.summary(), file=sys.stderr)
 
-    if parsed.is_legacy:
-        token_infos = _legacy_residue_infos(parsed.api_sequence, catalog)
-    else:
-        token_infos = parsed.tokens
+    token_infos = parsed.tokens
+    if parsed.is_legacy and not token_infos:
+        token_infos = _legacy_residue_infos(parsed.api_sequence, catalog, prefix)
 
     _ensure_parent_dir(inputs.output, "output")
     if inputs.manifest_path is not None:
@@ -1332,7 +1506,7 @@ def _entry_search_text(entry: Dict[str, Any]) -> str:
 
 
 def _cell(value: Any) -> str:
-    return "" if value is None else str(value)
+    return _sanitize_display(value)
 
 
 def _entry_mode_eq(entry: Dict[str, Any]) -> str:
@@ -1388,8 +1562,12 @@ def _list_overview(catalog: Any, entries: Sequence[Dict[str, Any]]) -> str:
             if parent is not None and parent not in seen:
                 seen.add(parent)
                 parents.append(parent)
-    l_parents = [str(parent) for parent in parents if str(parent).isupper()]
-    d_parents = [str(parent) for parent in parents if str(parent).islower()]
+    l_parents = [
+        _sanitize_display(parent) for parent in parents if str(parent).isupper()
+    ]
+    d_parents = [
+        _sanitize_display(parent) for parent in parents if str(parent).islower()
+    ]
     parent_prefix = "Parents ({}): ".format(len(parents))
     lines.append(parent_prefix + "L: " + " ".join(l_parents))
     lines.append(" " * len(parent_prefix) + "D: " + " ".join(d_parents))
@@ -1405,21 +1583,27 @@ def _list_overview(catalog: Any, entries: Sequence[Dict[str, Any]]) -> str:
             if method is not None and method not in seen_methods:
                 seen_methods.add(method)
                 methods.append(method)
+    method_labels = [_sanitize_display(item) for item in methods]
     lines.append(
-        "Methods ({}): {}".format(len(methods), ", ".join(str(item) for item in methods))
+        "Methods ({}): {}".format(len(methods), ", ".join(method_labels))
     )
 
     alias_entries = [
         entry for entry in builtin_entries if entry.get("equivalent_to") is not None
     ]
     alias_text = "; ".join(
-        "{} -> {}".format(entry.get("key"), entry.get("equivalent_to"))
+        "{} -> {}".format(
+            _sanitize_display(entry.get("key")),
+            _sanitize_display(entry.get("equivalent_to")),
+        )
         for entry in alias_entries
     )
     lines.append("Aliases ({}): {}".format(len(alias_entries), alias_text))
 
     if custom_entries:
-        custom_keys = [str(entry.get("key")) for entry in custom_entries]
+        custom_keys = [
+            _sanitize_display(entry.get("key")) for entry in custom_entries
+        ]
         lines.append(
             "Custom ({}): {}".format(len(custom_keys), ", ".join(custom_keys))
         )
@@ -1443,7 +1627,7 @@ def _list_table(matched: Sequence[Dict[str, Any]]) -> str:
                 _cell(entry.get("chirality")),
                 _cell(entry.get("method")),
                 _cell(entry.get("site")),
-                _entry_mode_eq(entry),
+                _cell(_entry_mode_eq(entry)),
             ]
         )
     widths = [
@@ -1546,6 +1730,7 @@ def _command_show(args: argparse.Namespace) -> int:
     if not key or not str(key).strip():
         raise CLIError("residue key must not be empty")
     catalog = _load_catalog(args.residue_file)
+    disp = _sanitize_display
     if key.startswith(_CCD_PREFIX):
         raise CLIError(
             "the CCD residue provider is not available in this version; use a "
@@ -1596,10 +1781,12 @@ def _command_show(args: argparse.Namespace) -> int:
             print(json.dumps(_json_safe(payload), indent=2, allow_nan=False))
             return 0
         lines = [
-            "Key        : {}".format(key),
+            "Key        : {}".format(disp(key)),
             "Type       : standard",
-            "PDB name   : {}".format(pdb_name),
-            "Chirality  : {}".format(chirality if chirality is not None else "none"),
+            "PDB name   : {}".format(disp(pdb_name)),
+            "Chirality  : {}".format(
+                disp(chirality) if chirality is not None else "none"
+            ),
         ]
         print("\n".join(lines))
         return 0
@@ -1650,19 +1837,29 @@ def _command_show(args: argparse.Namespace) -> int:
             print(json.dumps(_json_safe(payload), indent=2, allow_nan=False))
             return 0
         equivalent_text = (
-            "{} ({}, {})".format(equivalent, standard_pdb, standard_chirality)
+            "{} ({}, {})".format(
+                disp(equivalent), disp(standard_pdb), disp(standard_chirality)
+            )
             if equivalent is not None
             else "none"
         )
         lines = [
-            "Key        : {}".format(key),
+            "Key        : {}".format(disp(key)),
             "Type       : alias",
-            "PDB name   : {}".format(pdb_name),
-            "Chirality  : {}".format(chirality if chirality is not None else "none"),
-            "Parent     : {}".format(parent if parent is not None else "none"),
-            "Method     : {}".format(method if method is not None else "none"),
-            "Site       : {}".format(site if site not in (None, "") else "none"),
-            "Equivalent : {}".format(equivalent_text),
+            "PDB name   : {}".format(disp(pdb_name)),
+            "Chirality  : {}".format(
+                disp(chirality) if chirality is not None else "none"
+            ),
+            "Parent     : {}".format(
+                disp(parent) if parent is not None else "none"
+            ),
+            "Method     : {}".format(
+                disp(method) if method is not None else "none"
+            ),
+            "Site       : {}".format(
+                disp(site) if site not in (None, "") else "none"
+            ),
+            "Equivalent : {}".format(disp(equivalent_text)),
             "Provenance : {}".format(_format_provenance(provenance)),
         ]
         print("\n".join(lines))
@@ -1689,11 +1886,13 @@ def _command_show(args: argparse.Namespace) -> int:
                 print(
                     "\n".join(
                         [
-                            "Key        : {}".format(key),
+                            "Key        : {}".format(disp(key)),
                             "Type       : standard",
-                            "PDB name   : {}".format(pdb_name),
+                            "PDB name   : {}".format(disp(pdb_name)),
                             "Chirality  : {}".format(
-                                chirality if chirality is not None else "none"
+                                disp(chirality)
+                                if chirality is not None
+                                else "none"
                             ),
                         ]
                     )
@@ -1735,18 +1934,20 @@ def _command_show(args: argparse.Namespace) -> int:
         print(json.dumps(_json_safe(payload), indent=2, allow_nan=False))
         return 0
     lines = [
-        "Key        : {}".format(payload["key"]),
-        "Type       : {}".format(kind_label),
-        "Source     : {}".format(source),
-        "PDB name   : {}".format(spec.pdb_name),
-        "Parent     : {}".format(spec.parent),
-        "Chirality  : {}".format(spec.chirality),
-        "Method     : {}".format(method if method is not None else "none"),
+        "Key        : {}".format(disp(payload["key"])),
+        "Type       : {}".format(disp(kind_label)),
+        "Source     : {}".format(disp(source)),
+        "PDB name   : {}".format(disp(spec.pdb_name)),
+        "Parent     : {}".format(disp(spec.parent)),
+        "Chirality  : {}".format(disp(spec.chirality)),
+        "Method     : {}".format(
+            disp(method) if method is not None else "none"
+        ),
         "Site       : {}".format(
-            spec.site if spec.site not in (None, "") else "none"
+            disp(spec.site) if spec.site not in (None, "") else "none"
         ),
         "Equivalent : {}".format(
-            spec.equivalent_to if spec.equivalent_to else "none"
+            disp(spec.equivalent_to) if spec.equivalent_to else "none"
         ),
         "Provenance : {}".format(_format_provenance(provenance)),
         "Backbone   : N, CA, C, O",
@@ -1757,9 +1958,9 @@ def _command_show(args: argparse.Namespace) -> int:
             lines.append(
                 "  - name={name}, element={element}, refs={refs}, length={length}, "
                 "angle={angle}, dihedral={dihedral}".format(
-                    name=atom["name"],
-                    element=atom["element"],
-                    refs=",".join(atom["refs"]),
+                    name=disp(atom["name"]),
+                    element=disp(atom["element"]),
+                    refs=disp(",".join(str(ref) for ref in atom["refs"])),
                     length=atom["length"],
                     angle=atom["angle"],
                     dihedral=atom["dihedral"],
@@ -2089,6 +2290,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 1
     except ValueError as exc:
         _print_error(str(exc))
+        return 1
+    except Exception as exc:
+        _print_error("{}: {}".format(type(exc).__name__, exc))
         return 1
 
 

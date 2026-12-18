@@ -427,8 +427,10 @@ class LeuGeo(Geo):
         self.C_CA_CB_angle = 109.5
         self.N_C_CA_CB_diangle = 122.4948
 
+        # Tetrahedral CB/CG geometry: CA-CB-CG ~109.5 deg, and the CD1/CD2
+        # dihedral separation is tuned so CD1-CG-CD2 ~109.5 deg.
         self.CB_CG_length = 1.53
-        self.CA_CB_CG_angle = 116.10
+        self.CA_CB_CG_angle = 109.5
         self.N_CA_CB_CG_diangle = -60.1
 
         self.CG_CD1_length = 1.524
@@ -437,7 +439,7 @@ class LeuGeo(Geo):
 
         self.CG_CD2_length = 1.525
         self.CB_CG_CD2_angle = 110.58
-        self.CA_CB_CG_CD2_diangle = 66.7
+        self.CA_CB_CG_CD2_diangle = 53.69
 
         self.residue_name = "L"
 
@@ -469,7 +471,7 @@ class DLeuGeo(LeuGeo):
         self.N_C_CA_CB_diangle = -122.4948
         self.N_CA_CB_CG_diangle = 60.1
         self.CA_CB_CG_CD1_diangle = -174.9
-        self.CA_CB_CG_CD2_diangle = -66.7
+        self.CA_CB_CG_CD2_diangle = -53.69
         self.residue_name = "l"
 
 
@@ -647,12 +649,14 @@ class LysGeo(Geo):
         self.CB_CG_CD_angle = 111.79
         self.CA_CB_CG_CD_diangle = -178.1
 
-        self.CD_CE_length = 1.46
+        # CCD LYS ideal side-chain geometry: CD-CE 1.529 A, CE-NZ 1.469 A,
+        # CD-CE-NZ 109.5 deg.
+        self.CD_CE_length = 1.529
         self.CG_CD_CE_angle = 111.68
         self.CB_CG_CD_CE_diangle = -179.6
 
-        self.CE_NZ_length = 1.33
-        self.CD_CE_NZ_angle = 124.79
+        self.CE_NZ_length = 1.469
+        self.CD_CE_NZ_angle = 109.5
         self.CG_CD_CE_NZ_diangle = 179.6
 
         self.residue_name = "K"
@@ -1277,12 +1281,14 @@ class TyrGeo(Geo):
         self.CA_CB_CG_angle = 113.8
         self.N_CA_CB_CG_diangle = -64.3
 
+        # Symmetric exocyclic angles at CG give a regular planar aromatic ring
+        # (CD1-CG-CD2 = 120 deg, CZ-CE2 closure = 1.39 A).
         self.CG_CD1_length = 1.39
-        self.CB_CG_CD1_angle = 120.98
+        self.CB_CG_CD1_angle = 120.0
         self.CA_CB_CG_CD1_diangle = 93.1
 
         self.CG_CD2_length = 1.39
-        self.CB_CG_CD2_angle = 120.82
+        self.CB_CG_CD2_angle = 120.0
         self.CA_CB_CG_CD2_diangle = self.CA_CB_CG_CD1_diangle + 180.0
 
         self.CD1_CE1_length = 1.39
@@ -1297,7 +1303,8 @@ class TyrGeo(Geo):
         self.CD1_CE1_CZ_angle = 120.0
         self.CG_CD1_CE1_CZ_diangle = 0.0
 
-        self.CZ_OH_length = 1.39
+        # Phenolic C-O length ~1.36 A (CCD TYR ideal 1.358 A).
+        self.CZ_OH_length = 1.36
         self.CE1_CZ_OH_angle = 119.78
         self.CD1_CE1_CZ_OH_diangle = 180.0
 
@@ -1362,35 +1369,39 @@ class TrpGeo(Geo):
         self.CA_CB_CG_angle = 114.10
         self.N_CA_CB_CG_diangle = -66.4
 
-        self.CG_CD1_length = 1.37
-        self.CB_CG_CD1_angle = 127.07
+        # Fused indole ring: five-ring non-shared geometry is based on CCD TRP
+        # ideal coordinates, while the benzene ring is regular (1.39 A, 120 deg)
+        # with CG-CD2-CE3 set so CE2-CD2-CE3 = 120 deg. Ring dihedrals stay
+        # planar, closing CH2-CZ3 at 1.39 A and NE1-CE2 at 1.382 A.
+        self.CG_CD1_length = 1.3426
+        self.CB_CG_CD1_angle = 126.50
         self.CA_CB_CG_CD1_diangle = 96.3
 
-        self.CG_CD2_length = 1.43
-        self.CB_CG_CD2_angle = 126.66
+        self.CG_CD2_length = 1.4639
+        self.CB_CG_CD2_angle = 126.51
         self.CA_CB_CG_CD2_diangle = self.CA_CB_CG_CD1_diangle - 180.0
 
-        self.CD1_NE1_length = 1.38
-        self.CG_CD1_NE1_angle = 108.5
+        self.CD1_NE1_length = 1.3686
+        self.CG_CD1_NE1_angle = 109.93
         self.CB_CG_CD1_NE1_diangle = 180.0
 
-        self.CD2_CE2_length = 1.40
-        self.CG_CD2_CE2_angle = 108.5
+        self.CD2_CE2_length = 1.39
+        self.CG_CD2_CE2_angle = 106.08
         self.CB_CG_CD2_CE2_diangle = 180.0
 
-        self.CD2_CE3_length = 1.40
-        self.CG_CD2_CE3_angle = 133.83
+        self.CD2_CE3_length = 1.39
+        self.CG_CD2_CE3_angle = 133.92
         self.CB_CG_CD2_CE3_diangle = 0.0
 
-        self.CE2_CZ2_length = 1.40
+        self.CE2_CZ2_length = 1.39
         self.CD2_CE2_CZ2_angle = 120.0
         self.CG_CD2_CE2_CZ2_diangle = 180.0
 
-        self.CE3_CZ3_length = 1.40
+        self.CE3_CZ3_length = 1.39
         self.CD2_CE3_CZ3_angle = 120.0
         self.CG_CD2_CE3_CZ3_diangle = 180.0
 
-        self.CZ2_CH2_length = 1.40
+        self.CZ2_CH2_length = 1.39
         self.CE2_CZ2_CH2_angle = 120.0
         self.CD2_CE2_CZ2_CH2_diangle = 0.0
 

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "generated_at": "2026-12-18",
   "sources": {
-    "parent_geometry": "Existing PeptideConstructor/Geometry.py and PeptideConstructor/PeptideBuilder.py standard geometry; parent side-chain build trees replicate the existing make* functions exactly.",
+    "parent_geometry": "Existing PeptideConstructor/Geometry.py and PeptideConstructor/PeptideBuilder.py standard geometry; parent side-chain build trees replicate the existing make* functions exactly. Parent Lys/Tyr/Trp/Leu side-chain geometry in Geometry.py was corrected on 2026-12-18 using wwPDB CCD parent ideal internal geometry (LYS, TYR, TRP, LEU; fetched in memory) as the geometric reference: Lys CE-NZ/CD-CE lengths and CD-CE-NZ angle; symmetric planar Tyr ring and CZ-OH 1.36 A; regularized planar fused indole ring in Trp with five-ring lengths/angles based on CCD TRP ideal coordinates and a regular 1.39 A/120 deg benzene ring; tetrahedral Leu CA-CB-CG and CD1-CG-CD2 angles. Backbone geometry and all other parent geometries are unchanged.",
     "parent_connectivity": "Standard PDB three-letter names and side-chain heavy-atom names follow wwPDB CCD standard components (ALA, CYS, ASP, GLU, PHE, GLY, HIS, ILE, LYS, LEU, MET, ASN, PRO, GLN, ARG, SER, THR, VAL, TRP, TYR). Standard CCD CIF files can be fetched in memory from https://files.rcsb.org/ligands/view/<CCD_ID>.cif for connectivity checks (optional --verify-ccd); no raw CCD files are stored.",
     "ccd_reference_url_template": "https://files.rcsb.org/ligands/view/{ccd_id}.cif",
     "ccd_reference_retrieved": "2026-12-18",
@@ -17,7 +17,7 @@
       "MHO",
       "CIR"
     ],
-    "ccd_reference_usage": "CCD ideal coordinates were fetched in memory on 2026-12-18 and used to compute the embedded internal length/angle/dihedral constants for SEP, TPO, PTR, TYS, ALY, MLY, CSO, MHO and CIR. CCD-derived values are used only for the products/methods marked ccd_reference or noted as adapting a named CCD component; all other numeric parameters are explicit standard covalent geometry templates and are not claimed as CCD-extracted.",
+    "ccd_reference_usage": "CCD ideal coordinates were fetched in memory on 2026-12-18 and used to compute the embedded internal length/angle/dihedral constants for SEP, TPO, PTR, TYS, ALY, MLY, CSO, MHO and CIR, and as the geometric reference for the corrected LYS/TYR/TRP/LEU parent side-chain geometry recorded in Geometry.py (parent entries do not carry ccd_reference provenance). CCD-derived values for products are used only for the products/methods marked ccd_reference or noted as adapting a named CCD component; all other product/modification numeric parameters are explicit standard covalent geometry templates and are not claimed as CCD-extracted.",
     "standard_geometry_note": "Heteroatom additions, C-H substitution directions, halogen/nitro geometries, and standard phosphate/sulfate/acetate/methyl/malonyl/benzyl templates not marked ccd_reference are explicit standard covalent geometry templates embedded in scripts/build_residue_library.py.",
     "pdb_name_scheme": "Novel L products sorted by product key receive Q + 2-character uppercase base36 index (Q00..Q5B, 192 products); novel D products receive R + 2-character uppercase base36 index (R00..R5B, 192 products). Alias products use standard PDB names ASP/GLU/SER and have equivalent_to set.",
     "generator": "scripts/build_residue_library.py",
@@ -485,7 +485,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": -179.6
         },
@@ -497,8 +497,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": 179.6
         }
       ]
@@ -530,7 +530,7 @@
             "CB"
           ],
           "length": 1.53,
-          "angle": 116.1,
+          "angle": 109.5,
           "dihedral": -60.1
         },
         {
@@ -555,7 +555,7 @@
           ],
           "length": 1.525,
           "angle": 110.58,
-          "dihedral": 66.7
+          "dihedral": 53.69
         }
       ]
     },
@@ -1033,8 +1033,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": 96.3
         },
         {
@@ -1045,8 +1045,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": -83.7
         },
         {
@@ -1057,8 +1057,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -1069,8 +1069,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -1081,8 +1081,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -1093,7 +1093,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -1105,7 +1105,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -1117,7 +1117,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         }
@@ -1162,7 +1162,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": 93.1
         },
         {
@@ -1186,7 +1186,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": -86.9
         },
         {
@@ -1221,7 +1221,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         }
@@ -1681,7 +1681,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": 179.6
         },
@@ -1693,8 +1693,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": -179.6
         }
       ]
@@ -1726,7 +1726,7 @@
             "CB"
           ],
           "length": 1.53,
-          "angle": 116.1,
+          "angle": 109.5,
           "dihedral": 60.1
         },
         {
@@ -1751,7 +1751,7 @@
           ],
           "length": 1.525,
           "angle": 110.58,
-          "dihedral": -66.7
+          "dihedral": -53.69
         }
       ]
     },
@@ -2229,8 +2229,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": -96.3
         },
         {
@@ -2241,8 +2241,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": 83.7
         },
         {
@@ -2253,8 +2253,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -2265,8 +2265,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -2277,8 +2277,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -2289,7 +2289,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -2301,7 +2301,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -2313,7 +2313,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         }
@@ -2358,7 +2358,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": -93.1
         },
         {
@@ -2382,7 +2382,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": 86.9
         },
         {
@@ -2417,7 +2417,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         }
@@ -3251,7 +3251,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": -179.6
         },
@@ -3263,8 +3263,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": 179.6
         },
         {
@@ -3284,7 +3284,7 @@
       "provenance": {
         "mode": "ccd_reference",
         "reference": "MLY",
-        "notes": "Internal length/angle/dihedral values for one methyl computed from CCD MLY (N,N-dimethyl-L-lysine) ideal coordinates (fetched 2026-12-18); MLY CH1->C1 used for the monomethyl product while parent NZ geometry is retained."
+        "notes": "Internal length/angle/dihedral values for one methyl computed from CCD MLY (N,N-dimethyl-L-lysine) ideal coordinates (fetched 2026-12-18); MLY CH1->C1 used for the monomethyl product while parent lysine geometry (including corrected CE-NZ 1.469 A, CD-CE 1.529 A and CD-CE-NZ 109.5 deg from Geometry.py) is retained."
       }
     },
     "k:methylation": {
@@ -3339,7 +3339,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": 179.6
         },
@@ -3351,8 +3351,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": -179.6
         },
         {
@@ -3372,7 +3372,7 @@
       "provenance": {
         "mode": "ccd_reference",
         "reference": "MLY",
-        "notes": "Internal length/angle/dihedral values for one methyl computed from CCD MLY (N,N-dimethyl-L-lysine) ideal coordinates (fetched 2026-12-18); MLY CH1->C1 used for the monomethyl product while parent NZ geometry is retained. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Internal length/angle/dihedral values for one methyl computed from CCD MLY (N,N-dimethyl-L-lysine) ideal coordinates (fetched 2026-12-18); MLY CH1->C1 used for the monomethyl product while parent lysine geometry (including corrected CE-NZ 1.469 A, CD-CE 1.529 A and CD-CE-NZ 109.5 deg from Geometry.py) is retained. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "M:methylation": {
@@ -4351,8 +4351,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": 96.3
         },
         {
@@ -4363,8 +4363,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": -83.7
         },
         {
@@ -4375,8 +4375,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -4387,8 +4387,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -4399,8 +4399,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -4411,7 +4411,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -4423,7 +4423,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -4435,7 +4435,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -4448,7 +4448,7 @@
             "NE1"
           ],
           "length": 1.46,
-          "angle": 124.6637,
+          "angle": 125.4051,
           "dihedral": -180.0
         }
       ],
@@ -4499,8 +4499,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": -96.3
         },
         {
@@ -4511,8 +4511,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": 83.7
         },
         {
@@ -4523,8 +4523,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -4535,8 +4535,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -4547,8 +4547,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -4559,7 +4559,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -4571,7 +4571,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -4583,7 +4583,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -4596,7 +4596,7 @@
             "NE1"
           ],
           "length": 1.46,
-          "angle": 124.6637,
+          "angle": 125.4051,
           "dihedral": -180.0
         }
       ],
@@ -4648,7 +4648,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": 93.1
         },
         {
@@ -4672,7 +4672,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": -86.9
         },
         {
@@ -4707,7 +4707,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -4772,7 +4772,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": -93.1
         },
         {
@@ -4796,7 +4796,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": 86.9
         },
         {
@@ -4831,7 +4831,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -5635,7 +5635,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": -179.6
         },
@@ -5647,8 +5647,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": 179.6
         },
         {
@@ -5735,7 +5735,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": 179.6
         },
@@ -5747,8 +5747,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": -179.6
         },
         {
@@ -6903,8 +6903,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": 96.3
         },
         {
@@ -6915,8 +6915,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": -83.7
         },
         {
@@ -6927,8 +6927,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -6939,8 +6939,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -6951,8 +6951,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -6963,7 +6963,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -6975,7 +6975,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -6987,7 +6987,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -7000,7 +7000,7 @@
             "NE1"
           ],
           "length": 1.47,
-          "angle": 124.6637,
+          "angle": 125.4051,
           "dihedral": -180.0
         },
         {
@@ -7063,8 +7063,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": -96.3
         },
         {
@@ -7075,8 +7075,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": 83.7
         },
         {
@@ -7087,8 +7087,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -7099,8 +7099,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -7111,8 +7111,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -7123,7 +7123,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -7135,7 +7135,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -7147,7 +7147,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -7160,7 +7160,7 @@
             "NE1"
           ],
           "length": 1.47,
-          "angle": 124.6637,
+          "angle": 125.4051,
           "dihedral": -180.0
         },
         {
@@ -7224,7 +7224,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": 93.1
         },
         {
@@ -7248,7 +7248,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": -86.9
         },
         {
@@ -7283,7 +7283,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -7360,7 +7360,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": -93.1
         },
         {
@@ -7384,7 +7384,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": 86.9
         },
         {
@@ -7419,7 +7419,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -7859,7 +7859,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": -179.6
         },
@@ -7871,8 +7871,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": 179.6
         },
         {
@@ -7959,7 +7959,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": 179.6
         },
@@ -7971,8 +7971,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": -179.6
         },
         {
@@ -8951,8 +8951,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": 96.3
         },
         {
@@ -8963,8 +8963,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": -83.7
         },
         {
@@ -8975,8 +8975,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -8987,8 +8987,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -8999,8 +8999,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -9011,7 +9011,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -9023,7 +9023,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -9035,7 +9035,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -9048,7 +9048,7 @@
             "NE1"
           ],
           "length": 1.35,
-          "angle": 124.6637,
+          "angle": 125.4051,
           "dihedral": -180.0
         },
         {
@@ -9111,8 +9111,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": -96.3
         },
         {
@@ -9123,8 +9123,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": 83.7
         },
         {
@@ -9135,8 +9135,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -9147,8 +9147,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -9159,8 +9159,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -9171,7 +9171,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -9183,7 +9183,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -9195,7 +9195,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -9208,7 +9208,7 @@
             "NE1"
           ],
           "length": 1.35,
-          "angle": 124.6637,
+          "angle": 125.4051,
           "dihedral": -180.0
         },
         {
@@ -9272,7 +9272,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": 93.1
         },
         {
@@ -9296,7 +9296,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": -86.9
         },
         {
@@ -9331,7 +9331,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -9408,7 +9408,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": -93.1
         },
         {
@@ -9432,7 +9432,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": 86.9
         },
         {
@@ -9467,7 +9467,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -9955,7 +9955,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": -179.6
         },
@@ -9967,8 +9967,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": 179.6
         },
         {
@@ -10012,7 +10012,7 @@
       "provenance": {
         "mode": "ccd_reference",
         "reference": "ALY",
-        "notes": "Internal length/angle/dihedral values computed from CCD ALY ideal coordinates (fetched 2026-12-18); CH->C1, OH->O1, CH3->C2."
+        "notes": "Internal length/angle/dihedral values for the new acetyl atoms computed from CCD ALY ideal coordinates (fetched 2026-12-18); CH->C1, OH->O1, CH3->C2. Parent lysine side-chain geometry (including corrected CE-NZ 1.469 A, CD-CE 1.529 A and CD-CE-NZ 109.5 deg from Geometry.py) is retained."
       }
     },
     "k:acetylation": {
@@ -10067,7 +10067,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": 179.6
         },
@@ -10079,8 +10079,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": -179.6
         },
         {
@@ -10124,7 +10124,7 @@
       "provenance": {
         "mode": "ccd_reference",
         "reference": "ALY",
-        "notes": "Internal length/angle/dihedral values computed from CCD ALY ideal coordinates (fetched 2026-12-18); CH->C1, OH->O1, CH3->C2. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Internal length/angle/dihedral values for the new acetyl atoms computed from CCD ALY ideal coordinates (fetched 2026-12-18); CH->C1, OH->O1, CH3->C2. Parent lysine side-chain geometry (including corrected CE-NZ 1.469 A, CD-CE 1.529 A and CD-CE-NZ 109.5 deg from Geometry.py) is retained. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "N:acetylation": {
@@ -11191,8 +11191,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": 96.3
         },
         {
@@ -11203,8 +11203,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": -83.7
         },
         {
@@ -11215,8 +11215,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -11227,8 +11227,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -11239,8 +11239,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -11251,7 +11251,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -11263,7 +11263,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -11275,7 +11275,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -11288,7 +11288,7 @@
             "NE1"
           ],
           "length": 1.35,
-          "angle": 124.6637,
+          "angle": 125.4051,
           "dihedral": -180.0
         },
         {
@@ -11363,8 +11363,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": -96.3
         },
         {
@@ -11375,8 +11375,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": 83.7
         },
         {
@@ -11387,8 +11387,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -11399,8 +11399,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -11411,8 +11411,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -11423,7 +11423,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -11435,7 +11435,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -11447,7 +11447,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -11460,7 +11460,7 @@
             "NE1"
           ],
           "length": 1.35,
-          "angle": 124.6637,
+          "angle": 125.4051,
           "dihedral": -180.0
         },
         {
@@ -11536,7 +11536,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": 93.1
         },
         {
@@ -11560,7 +11560,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": -86.9
         },
         {
@@ -11595,7 +11595,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -11684,7 +11684,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": -93.1
         },
         {
@@ -11708,7 +11708,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": 86.9
         },
         {
@@ -11743,7 +11743,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -12291,7 +12291,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": -179.6
         },
@@ -12303,8 +12303,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": 179.6
         },
         {
@@ -12415,7 +12415,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": 179.6
         },
@@ -12427,8 +12427,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": -179.6
         },
         {
@@ -13671,8 +13671,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": 96.3
         },
         {
@@ -13683,8 +13683,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": -83.7
         },
         {
@@ -13695,8 +13695,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -13707,8 +13707,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -13719,8 +13719,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -13731,7 +13731,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -13743,7 +13743,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -13755,7 +13755,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -13768,7 +13768,7 @@
             "NE1"
           ],
           "length": 1.47,
-          "angle": 124.6637,
+          "angle": 125.4051,
           "dihedral": -180.0
         },
         {
@@ -13855,8 +13855,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": -96.3
         },
         {
@@ -13867,8 +13867,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": 83.7
         },
         {
@@ -13879,8 +13879,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -13891,8 +13891,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -13903,8 +13903,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -13915,7 +13915,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -13927,7 +13927,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -13939,7 +13939,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -13952,7 +13952,7 @@
             "NE1"
           ],
           "length": 1.47,
-          "angle": 124.6637,
+          "angle": 125.4051,
           "dihedral": -180.0
         },
         {
@@ -14040,7 +14040,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": 93.1
         },
         {
@@ -14064,7 +14064,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": -86.9
         },
         {
@@ -14099,7 +14099,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -14200,7 +14200,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": -93.1
         },
         {
@@ -14224,7 +14224,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": 86.9
         },
         {
@@ -14259,7 +14259,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -14771,7 +14771,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": -179.6
         },
@@ -14783,8 +14783,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": 179.6
         },
         {
@@ -14883,7 +14883,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": 179.6
         },
@@ -14895,8 +14895,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": -179.6
         },
         {
@@ -16007,8 +16007,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": 96.3
         },
         {
@@ -16019,8 +16019,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": -83.7
         },
         {
@@ -16031,8 +16031,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -16043,8 +16043,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -16055,8 +16055,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -16067,7 +16067,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -16079,7 +16079,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -16091,7 +16091,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -16104,7 +16104,7 @@
             "NE1"
           ],
           "length": 1.35,
-          "angle": 124.6637,
+          "angle": 125.4051,
           "dihedral": -180.0
         },
         {
@@ -16179,8 +16179,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": -96.3
         },
         {
@@ -16191,8 +16191,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": 83.7
         },
         {
@@ -16203,8 +16203,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -16215,8 +16215,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -16227,8 +16227,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -16239,7 +16239,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -16251,7 +16251,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -16263,7 +16263,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -16276,7 +16276,7 @@
             "NE1"
           ],
           "length": 1.35,
-          "angle": 124.6637,
+          "angle": 125.4051,
           "dihedral": -180.0
         },
         {
@@ -16352,7 +16352,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": 93.1
         },
         {
@@ -16376,7 +16376,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": -86.9
         },
         {
@@ -16411,7 +16411,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -16500,7 +16500,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": -93.1
         },
         {
@@ -16524,7 +16524,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": 86.9
         },
         {
@@ -16559,7 +16559,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -17579,7 +17579,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": -179.6
         },
@@ -17591,8 +17591,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": 179.6
         },
         {
@@ -17703,7 +17703,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": 179.6
         },
@@ -17715,8 +17715,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": -179.6
         },
         {
@@ -18192,7 +18192,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": 93.1
         },
         {
@@ -18216,7 +18216,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": -86.9
         },
         {
@@ -18251,7 +18251,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -18352,7 +18352,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": -93.1
         },
         {
@@ -18376,7 +18376,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": 86.9
         },
         {
@@ -18411,7 +18411,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -19267,7 +19267,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": -179.6
         },
@@ -19279,8 +19279,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": 179.6
         },
         {
@@ -19391,7 +19391,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": 179.6
         },
@@ -19403,8 +19403,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": -179.6
         },
         {
@@ -20176,7 +20176,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": 93.1
         },
         {
@@ -20200,7 +20200,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": -86.9
         },
         {
@@ -20235,7 +20235,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -20336,7 +20336,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": -93.1
         },
         {
@@ -20360,7 +20360,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": 86.9
         },
         {
@@ -20395,7 +20395,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -21051,7 +21051,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": -179.6
         },
@@ -21063,8 +21063,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": 179.6
         },
         {
@@ -21199,7 +21199,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": 179.6
         },
@@ -21211,8 +21211,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": -179.6
         },
         {
@@ -22375,8 +22375,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": 96.3
         },
         {
@@ -22387,8 +22387,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": -83.7
         },
         {
@@ -22399,8 +22399,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -22411,8 +22411,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -22423,8 +22423,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -22435,7 +22435,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -22447,7 +22447,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -22459,7 +22459,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -22472,7 +22472,7 @@
             "NE1"
           ],
           "length": 1.35,
-          "angle": 124.6637,
+          "angle": 125.4051,
           "dihedral": -180.0
         },
         {
@@ -22583,8 +22583,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": -96.3
         },
         {
@@ -22595,8 +22595,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": 83.7
         },
         {
@@ -22607,8 +22607,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -22619,8 +22619,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -22631,8 +22631,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -22643,7 +22643,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -22655,7 +22655,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -22667,7 +22667,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -22680,7 +22680,7 @@
             "NE1"
           ],
           "length": 1.35,
-          "angle": 124.6637,
+          "angle": 125.4051,
           "dihedral": -180.0
         },
         {
@@ -22792,7 +22792,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": 93.1
         },
         {
@@ -22816,7 +22816,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": -86.9
         },
         {
@@ -22851,7 +22851,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -22976,7 +22976,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": -93.1
         },
         {
@@ -23000,7 +23000,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": 86.9
         },
         {
@@ -23035,7 +23035,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -23763,7 +23763,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": -179.6
         },
@@ -23775,8 +23775,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": 179.6
         },
         {
@@ -23923,7 +23923,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": 179.6
         },
@@ -23935,8 +23935,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": -179.6
         },
         {
@@ -25207,8 +25207,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": 96.3
         },
         {
@@ -25219,8 +25219,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": -83.7
         },
         {
@@ -25231,8 +25231,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -25243,8 +25243,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -25255,8 +25255,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -25267,7 +25267,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -25279,7 +25279,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -25291,7 +25291,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -25304,7 +25304,7 @@
             "NE1"
           ],
           "length": 1.47,
-          "angle": 124.6637,
+          "angle": 125.4051,
           "dihedral": -180.0
         },
         {
@@ -25427,8 +25427,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": -96.3
         },
         {
@@ -25439,8 +25439,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": 83.7
         },
         {
@@ -25451,8 +25451,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -25463,8 +25463,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -25475,8 +25475,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -25487,7 +25487,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -25499,7 +25499,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -25511,7 +25511,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -25524,7 +25524,7 @@
             "NE1"
           ],
           "length": 1.47,
-          "angle": 124.6637,
+          "angle": 125.4051,
           "dihedral": -180.0
         },
         {
@@ -25648,7 +25648,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": 93.1
         },
         {
@@ -25672,7 +25672,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": -86.9
         },
         {
@@ -25707,7 +25707,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -25844,7 +25844,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": -93.1
         },
         {
@@ -25868,7 +25868,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": 86.9
         },
         {
@@ -25903,7 +25903,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -26985,7 +26985,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": -179.6
         },
@@ -26997,8 +26997,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": 179.6
         },
         {
@@ -27073,7 +27073,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": 179.6
         },
@@ -27085,8 +27085,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": -179.6
         },
         {
@@ -27138,7 +27138,7 @@
             "CB"
           ],
           "length": 1.53,
-          "angle": 116.1,
+          "angle": 109.5,
           "dihedral": -60.1
         },
         {
@@ -27163,7 +27163,7 @@
           ],
           "length": 1.525,
           "angle": 110.58,
-          "dihedral": 66.7
+          "dihedral": 53.69
         },
         {
           "name": "O1",
@@ -27175,7 +27175,7 @@
           ],
           "length": 1.42,
           "angle": 109.4712,
-          "dihedral": -58.1283
+          "dihedral": -62.6452
         }
       ],
       "equivalent_to": null,
@@ -27214,7 +27214,7 @@
             "CB"
           ],
           "length": 1.53,
-          "angle": 116.1,
+          "angle": 109.5,
           "dihedral": 60.1
         },
         {
@@ -27239,7 +27239,7 @@
           ],
           "length": 1.525,
           "angle": 110.58,
-          "dihedral": -66.7
+          "dihedral": -53.69
         },
         {
           "name": "O1",
@@ -27251,7 +27251,7 @@
           ],
           "length": 1.42,
           "angle": 109.4712,
-          "dihedral": 58.1283
+          "dihedral": 62.6452
         }
       ],
       "equivalent_to": null,
@@ -28389,8 +28389,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": 96.3
         },
         {
@@ -28401,8 +28401,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": -83.7
         },
         {
@@ -28413,8 +28413,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -28425,8 +28425,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -28437,8 +28437,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -28449,7 +28449,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -28461,7 +28461,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -28473,7 +28473,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -28537,8 +28537,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": -96.3
         },
         {
@@ -28549,8 +28549,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": 83.7
         },
         {
@@ -28561,8 +28561,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -28573,8 +28573,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -28585,8 +28585,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -28597,7 +28597,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -28609,7 +28609,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -28621,7 +28621,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -28686,7 +28686,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": 93.1
         },
         {
@@ -28710,7 +28710,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": -86.9
         },
         {
@@ -28745,7 +28745,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -28810,7 +28810,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": -93.1
         },
         {
@@ -28834,7 +28834,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": 86.9
         },
         {
@@ -28869,7 +28869,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -29929,7 +29929,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": -179.6
         },
@@ -29941,8 +29941,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": 179.6
         },
         {
@@ -30017,7 +30017,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": 179.6
         },
@@ -30029,8 +30029,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": -179.6
         },
         {
@@ -30082,7 +30082,7 @@
             "CB"
           ],
           "length": 1.53,
-          "angle": 116.1,
+          "angle": 109.5,
           "dihedral": -60.1
         },
         {
@@ -30107,7 +30107,7 @@
           ],
           "length": 1.525,
           "angle": 110.58,
-          "dihedral": 66.7
+          "dihedral": 53.69
         },
         {
           "name": "F1",
@@ -30119,7 +30119,7 @@
           ],
           "length": 1.39,
           "angle": 109.4712,
-          "dihedral": -58.1283
+          "dihedral": -62.6452
         }
       ],
       "equivalent_to": null,
@@ -30158,7 +30158,7 @@
             "CB"
           ],
           "length": 1.53,
-          "angle": 116.1,
+          "angle": 109.5,
           "dihedral": 60.1
         },
         {
@@ -30183,7 +30183,7 @@
           ],
           "length": 1.525,
           "angle": 110.58,
-          "dihedral": -66.7
+          "dihedral": -53.69
         },
         {
           "name": "F1",
@@ -30195,7 +30195,7 @@
           ],
           "length": 1.39,
           "angle": 109.4712,
-          "dihedral": 58.1283
+          "dihedral": 62.6452
         }
       ],
       "equivalent_to": null,
@@ -31333,8 +31333,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": 96.3
         },
         {
@@ -31345,8 +31345,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": -83.7
         },
         {
@@ -31357,8 +31357,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -31369,8 +31369,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -31381,8 +31381,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -31393,7 +31393,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -31405,7 +31405,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -31417,7 +31417,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -31481,8 +31481,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": -96.3
         },
         {
@@ -31493,8 +31493,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": 83.7
         },
         {
@@ -31505,8 +31505,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -31517,8 +31517,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -31529,8 +31529,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -31541,7 +31541,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -31553,7 +31553,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -31565,7 +31565,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -31630,7 +31630,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": 93.1
         },
         {
@@ -31654,7 +31654,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": -86.9
         },
         {
@@ -31689,7 +31689,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -31754,7 +31754,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": -93.1
         },
         {
@@ -31778,7 +31778,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": 86.9
         },
         {
@@ -31813,7 +31813,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -32873,7 +32873,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": -179.6
         },
@@ -32885,8 +32885,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": 179.6
         },
         {
@@ -32961,7 +32961,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": 179.6
         },
@@ -32973,8 +32973,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": -179.6
         },
         {
@@ -33026,7 +33026,7 @@
             "CB"
           ],
           "length": 1.53,
-          "angle": 116.1,
+          "angle": 109.5,
           "dihedral": -60.1
         },
         {
@@ -33051,7 +33051,7 @@
           ],
           "length": 1.525,
           "angle": 110.58,
-          "dihedral": 66.7
+          "dihedral": 53.69
         },
         {
           "name": "CL1",
@@ -33063,7 +33063,7 @@
           ],
           "length": 1.77,
           "angle": 109.4712,
-          "dihedral": -58.1283
+          "dihedral": -62.6452
         }
       ],
       "equivalent_to": null,
@@ -33102,7 +33102,7 @@
             "CB"
           ],
           "length": 1.53,
-          "angle": 116.1,
+          "angle": 109.5,
           "dihedral": 60.1
         },
         {
@@ -33127,7 +33127,7 @@
           ],
           "length": 1.525,
           "angle": 110.58,
-          "dihedral": -66.7
+          "dihedral": -53.69
         },
         {
           "name": "CL1",
@@ -33139,7 +33139,7 @@
           ],
           "length": 1.77,
           "angle": 109.4712,
-          "dihedral": 58.1283
+          "dihedral": 62.6452
         }
       ],
       "equivalent_to": null,
@@ -34277,8 +34277,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": 96.3
         },
         {
@@ -34289,8 +34289,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": -83.7
         },
         {
@@ -34301,8 +34301,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -34313,8 +34313,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -34325,8 +34325,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -34337,7 +34337,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -34349,7 +34349,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -34361,7 +34361,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -34425,8 +34425,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": -96.3
         },
         {
@@ -34437,8 +34437,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": 83.7
         },
         {
@@ -34449,8 +34449,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -34461,8 +34461,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -34473,8 +34473,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -34485,7 +34485,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -34497,7 +34497,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -34509,7 +34509,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -34574,7 +34574,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": 93.1
         },
         {
@@ -34598,7 +34598,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": -86.9
         },
         {
@@ -34633,7 +34633,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -34698,7 +34698,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": -93.1
         },
         {
@@ -34722,7 +34722,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": 86.9
         },
         {
@@ -34757,7 +34757,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -35817,7 +35817,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": -179.6
         },
@@ -35829,8 +35829,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": 179.6
         },
         {
@@ -35905,7 +35905,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": 179.6
         },
@@ -35917,8 +35917,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": -179.6
         },
         {
@@ -35970,7 +35970,7 @@
             "CB"
           ],
           "length": 1.53,
-          "angle": 116.1,
+          "angle": 109.5,
           "dihedral": -60.1
         },
         {
@@ -35995,7 +35995,7 @@
           ],
           "length": 1.525,
           "angle": 110.58,
-          "dihedral": 66.7
+          "dihedral": 53.69
         },
         {
           "name": "BR1",
@@ -36007,7 +36007,7 @@
           ],
           "length": 1.94,
           "angle": 109.4712,
-          "dihedral": -58.1283
+          "dihedral": -62.6452
         }
       ],
       "equivalent_to": null,
@@ -36046,7 +36046,7 @@
             "CB"
           ],
           "length": 1.53,
-          "angle": 116.1,
+          "angle": 109.5,
           "dihedral": 60.1
         },
         {
@@ -36071,7 +36071,7 @@
           ],
           "length": 1.525,
           "angle": 110.58,
-          "dihedral": -66.7
+          "dihedral": -53.69
         },
         {
           "name": "BR1",
@@ -36083,7 +36083,7 @@
           ],
           "length": 1.94,
           "angle": 109.4712,
-          "dihedral": 58.1283
+          "dihedral": 62.6452
         }
       ],
       "equivalent_to": null,
@@ -37221,8 +37221,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": 96.3
         },
         {
@@ -37233,8 +37233,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": -83.7
         },
         {
@@ -37245,8 +37245,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -37257,8 +37257,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -37269,8 +37269,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -37281,7 +37281,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -37293,7 +37293,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -37305,7 +37305,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -37369,8 +37369,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": -96.3
         },
         {
@@ -37381,8 +37381,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": 83.7
         },
         {
@@ -37393,8 +37393,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -37405,8 +37405,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -37417,8 +37417,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -37429,7 +37429,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -37441,7 +37441,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -37453,7 +37453,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -37518,7 +37518,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": 93.1
         },
         {
@@ -37542,7 +37542,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": -86.9
         },
         {
@@ -37577,7 +37577,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -37642,7 +37642,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": -93.1
         },
         {
@@ -37666,7 +37666,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": 86.9
         },
         {
@@ -37701,7 +37701,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -38761,7 +38761,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": -179.6
         },
@@ -38773,8 +38773,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": 179.6
         },
         {
@@ -38849,7 +38849,7 @@
             "CG",
             "CD"
           ],
-          "length": 1.46,
+          "length": 1.529,
           "angle": 111.68,
           "dihedral": 179.6
         },
@@ -38861,8 +38861,8 @@
             "CD",
             "CE"
           ],
-          "length": 1.33,
-          "angle": 124.79,
+          "length": 1.469,
+          "angle": 109.5,
           "dihedral": -179.6
         },
         {
@@ -38914,7 +38914,7 @@
             "CB"
           ],
           "length": 1.53,
-          "angle": 116.1,
+          "angle": 109.5,
           "dihedral": -60.1
         },
         {
@@ -38939,7 +38939,7 @@
           ],
           "length": 1.525,
           "angle": 110.58,
-          "dihedral": 66.7
+          "dihedral": 53.69
         },
         {
           "name": "I1",
@@ -38951,7 +38951,7 @@
           ],
           "length": 2.14,
           "angle": 109.4712,
-          "dihedral": -58.1283
+          "dihedral": -62.6452
         }
       ],
       "equivalent_to": null,
@@ -38990,7 +38990,7 @@
             "CB"
           ],
           "length": 1.53,
-          "angle": 116.1,
+          "angle": 109.5,
           "dihedral": 60.1
         },
         {
@@ -39015,7 +39015,7 @@
           ],
           "length": 1.525,
           "angle": 110.58,
-          "dihedral": -66.7
+          "dihedral": -53.69
         },
         {
           "name": "I1",
@@ -39027,7 +39027,7 @@
           ],
           "length": 2.14,
           "angle": 109.4712,
-          "dihedral": 58.1283
+          "dihedral": 62.6452
         }
       ],
       "equivalent_to": null,
@@ -40165,8 +40165,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": 96.3
         },
         {
@@ -40177,8 +40177,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": -83.7
         },
         {
@@ -40189,8 +40189,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -40201,8 +40201,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -40213,8 +40213,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -40225,7 +40225,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -40237,7 +40237,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -40249,7 +40249,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -40313,8 +40313,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": -96.3
         },
         {
@@ -40325,8 +40325,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": 83.7
         },
         {
@@ -40337,8 +40337,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -40349,8 +40349,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -40361,8 +40361,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -40373,7 +40373,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -40385,7 +40385,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -40397,7 +40397,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -40462,7 +40462,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": 93.1
         },
         {
@@ -40486,7 +40486,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": -86.9
         },
         {
@@ -40521,7 +40521,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -40586,7 +40586,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": -93.1
         },
         {
@@ -40610,7 +40610,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": 86.9
         },
         {
@@ -40645,7 +40645,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -41229,8 +41229,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": 96.3
         },
         {
@@ -41241,8 +41241,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": -83.7
         },
         {
@@ -41253,8 +41253,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -41265,8 +41265,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -41277,8 +41277,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -41289,7 +41289,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -41301,7 +41301,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -41313,7 +41313,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -41401,8 +41401,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.37,
-          "angle": 127.07,
+          "length": 1.3426,
+          "angle": 126.5,
           "dihedral": -96.3
         },
         {
@@ -41413,8 +41413,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.43,
-          "angle": 126.66,
+          "length": 1.4639,
+          "angle": 126.51,
           "dihedral": 83.7
         },
         {
@@ -41425,8 +41425,8 @@
             "CG",
             "CD1"
           ],
-          "length": 1.38,
-          "angle": 108.5,
+          "length": 1.3686,
+          "angle": 109.93,
           "dihedral": -180.0
         },
         {
@@ -41437,8 +41437,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 108.5,
+          "length": 1.39,
+          "angle": 106.08,
           "dihedral": -180.0
         },
         {
@@ -41449,8 +41449,8 @@
             "CG",
             "CD2"
           ],
-          "length": 1.4,
-          "angle": 133.83,
+          "length": 1.39,
+          "angle": 133.92,
           "dihedral": 0.0
         },
         {
@@ -41461,7 +41461,7 @@
             "CD2",
             "CE2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -41473,7 +41473,7 @@
             "CD2",
             "CE3"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": -180.0
         },
@@ -41485,7 +41485,7 @@
             "CE2",
             "CZ2"
           ],
-          "length": 1.4,
+          "length": 1.39,
           "angle": 120.0,
           "dihedral": 0.0
         },
@@ -41574,7 +41574,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": 93.1
         },
         {
@@ -41598,7 +41598,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": -86.9
         },
         {
@@ -41633,7 +41633,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },
@@ -41722,7 +41722,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.98,
+          "angle": 120.0,
           "dihedral": -93.1
         },
         {
@@ -41746,7 +41746,7 @@
             "CG"
           ],
           "length": 1.39,
-          "angle": 120.82,
+          "angle": 120.0,
           "dihedral": 86.9
         },
         {
@@ -41781,7 +41781,7 @@
             "CE1",
             "CZ"
           ],
-          "length": 1.39,
+          "length": 1.36,
           "angle": 119.78,
           "dihedral": -180.0
         },

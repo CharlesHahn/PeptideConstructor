@@ -31,6 +31,17 @@ side-chain atoms are prepended automatically (available for the 39 built-in
 parents; not for parent ``g``, which requires a complete atom list) and the
 stored :class:`ResidueSpec` always contains the complete atom tree. Atom names
 ``N``, ``CA``, ``C``, ``O`` and ``OXT`` are reserved.
+
+Programmatic ``ResidueSpec`` objects passed to ``ResidueCatalog`` enforce the
+same field invariants as JSON entries: ``method`` must be a non-empty token
+matching ``^[A-Za-z0-9_.+-]+$`` and ``site`` a token matching
+``^[A-Za-z0-9_.+-]*$`` (no whitespace, commas, parentheses or control
+characters); elements must be real heavy-element symbols (case-normalized,
+hydrogen isotopes such as H/D/T rejected); provenance must be a JSON object
+with string keys and finite JSON-safe values; and custom aliases
+(``equivalent_to``) are rejected. ``from_files`` deduplicates identical files
+by resolved identity and reports unreadable paths as ``ValueError`` (missing
+files remain ``FileNotFoundError``).
 """
 
 import copy
@@ -38,9 +49,9 @@ import difflib
 import hashlib
 import json
 import math
+import os
 import re
 from dataclasses import replace
-from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
@@ -86,6 +97,28 @@ _ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _PDB_NAME_RE = re.compile(r"^[A-Z0-9]{3}$")
 _ATOM_NAME_RE = re.compile(r"^[A-Z][A-Z0-9]{0,3}$")
 _ELEMENT_RE = re.compile(r"^[A-Za-z]{1,2}$")
+_METHOD_RE = re.compile(r"^[A-Za-z0-9_.+-]+$")
+_SITE_RE = re.compile(r"^[A-Za-z0-9_.+-]*$")
+
+# Real chemical element symbols, stored in the uppercase form used by the
+# residue library. Custom residues are heavy-atom only, so hydrogen isotopes
+# are rejected explicitly (see _HEAVY_ONLY_HYDROGEN).
+_ELEMENT_SYMBOLS = frozenset(
+    "H HE LI BE B C N O F NE NA MG AL SI P S CL AR K CA SC TI V CR MN "
+    "FE CO NI CU ZN GA GE AS SE BR KR RB SR Y ZR NB MO TC RU RH PD AG "
+    "CD IN SN SB TE I XE CS BA LA CE PR ND PM SM EU GD TB DY HO ER TM "
+    "YB LU HF TA W RE OS IR PT AU HG TL PB BI PO AT RN FR RA AC TH PA "
+    "U NP PU AM CM BK CF ES FM MD NO LR RF DB SG BH HS MT DS RG CN NH "
+    "FL MC LV TS OG".split()
+)
+_HEAVY_ONLY_HYDROGEN = {
+    "H": "hydrogen",
+    "D": "deuterium",
+    "T": "tritium",
+    "1H": "hydrogen",
+    "2H": "deuterium",
+    "3H": "tritium",
+}
 
 _ALLOWED_TOP_LEVEL_KEYS = frozenset(
     {"schema_version", "residues", "products"}
@@ -121,6 +154,12 @@ _DIHEDRAL_RANGE = (-360.0, 360.0)
 _CUSTOM_METHOD_DEFAULT = "custom"
 
 _DEFAULT_CATALOG: Optional["ResidueCatalog"] = None
+_BUILTIN_PARENT_ATOMS_CACHE: Dict[
+    Tuple[str, int, str], Tuple[AtomSpec, ...]
+] = {}
+_BUILTIN_METADATA_CACHE: Dict[
+    str, Tuple[Any, Dict[str, Any]]
+] = {}
 
 
 class _DuplicateKeyError(ValueError):
@@ -144,6 +183,94 @@ def _reject_json_constant(value: str):
     raise ValueError(
         "non-finite JSON constant {!r} is not allowed".format(value)
     )
+
+
+class _NonFiniteJSONNumber:
+    """Placeholder for a JSON float token that overflows to infinity."""
+
+    __slots__ = ("text",)
+
+    def __init__(self, text: str):
+        self.text = text
+
+    def __repr__(self) -> str:
+        return self.text
+
+
+class _NonFiniteJSONError(ValueError):
+    """Raised when a parsed custom JSON document contains a non-finite float."""
+
+
+def _parse_json_float(text: str):
+    number = float(text)
+    if math.isfinite(number):
+        return number
+    return _NonFiniteJSONNumber(text)
+
+
+def _json_path_text(parts: Sequence[Union[str, int]]) -> str:
+    result = "$"
+    for part in parts:
+        if isinstance(part, int):
+            result += "[{}]".format(part)
+        else:
+            result += "[{!r}]".format(part)
+    return result
+
+
+def _scan_nonfinite_json(value: Any, parts: List[Union[str, int]], root: Any):
+    if isinstance(value, _NonFiniteJSONNumber):
+        path_text = _json_path_text(parts)
+        context = ""
+        if (
+            len(parts) >= 5
+            and parts[0] in ("residues", "products")
+            and isinstance(parts[1], str)
+            and parts[2] == "atoms"
+            and isinstance(parts[3], int)
+        ):
+            raw_id = parts[1]
+            atom_index = parts[3]
+            try:
+                residue_key = _normalize_custom_key(raw_id)
+            except ValueError:
+                residue_key = raw_id
+            atom_name = None
+            try:
+                entry = root[parts[0]][raw_id]
+                atom_list = (
+                    entry.get("atoms") if isinstance(entry, dict) else None
+                )
+                if (
+                    isinstance(atom_list, list)
+                    and 0 <= atom_index < len(atom_list)
+                    and isinstance(atom_list[atom_index], dict)
+                    and isinstance(atom_list[atom_index].get("name"), str)
+                ):
+                    atom_name = atom_list[atom_index]["name"]
+            except (KeyError, TypeError, IndexError):
+                pass
+            if atom_name is not None:
+                context = (
+                    " (residue {!r} atom index {} ({!r}))".format(
+                        residue_key, atom_index, atom_name
+                    )
+                )
+            else:
+                context = " (residue {!r} atom index {})".format(
+                    residue_key, atom_index
+                )
+        raise _NonFiniteJSONError(
+            "non-finite JSON number {!r} must be finite at {}{}".format(
+                value.text, path_text, context
+            )
+        )
+    if isinstance(value, dict):
+        for key, item in value.items():
+            _scan_nonfinite_json(item, parts + [key], root)
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            _scan_nonfinite_json(item, parts + [index], root)
 
 
 def _file_error(path: Path, message: str) -> ValueError:
@@ -175,10 +302,11 @@ def _normalize_custom_key(raw_id: object) -> str:
 def _read_custom_json(path: Path) -> Any:
     try:
         with path.open("r", encoding="utf-8") as handle:
-            return json.load(
+            data = json.load(
                 handle,
                 object_pairs_hook=_json_object_without_duplicates,
                 parse_constant=_reject_json_constant,
+                parse_float=_parse_json_float,
             )
     except FileNotFoundError as error:
         raise FileNotFoundError(
@@ -192,154 +320,348 @@ def _read_custom_json(path: Path) -> Any:
         raise _file_error(
             path, "could not decode file as UTF-8: {}".format(error)
         ) from error
+    except OSError as error:
+        raise _file_error(
+            path, "cannot read file: {}".format(error)
+        ) from error
     except ValueError as error:
         raise _file_error(path, "malformed JSON: {}".format(error)) from error
+    try:
+        _scan_nonfinite_json(data, [], data)
+    except _NonFiniteJSONError as error:
+        raise _file_error(path, str(error)) from error
+    return data
 
 
-def _parse_number(
-    path: Path,
+def _atom_label(
+    residue_key: str, index: int, name: Optional[str] = None
+) -> str:
+    if name is None:
+        return "residue {!r} atom index {}".format(residue_key, index)
+    return "residue {!r} atom index {} ({!r})".format(
+        residue_key, index, name
+    )
+
+
+def _validate_atom_name(
+    name: Any,
+    residue_key: str,
+    index: int,
+    seen_names: Sequence[str],
+) -> str:
+    if not isinstance(name, str) or not _ATOM_NAME_RE.fullmatch(name):
+        raise ValueError(
+            "{}: atom name {!r} must match ^[A-Z][A-Z0-9]{{0,3}}$ "
+            "(1-4 uppercase letters/digits starting with a letter)".format(
+                _atom_label(residue_key, index), name
+            )
+        )
+    label = _atom_label(residue_key, index, name)
+    if name in _BACKBONE_ATOM_SET:
+        raise ValueError(
+            "{}: atom name {!r} collides with a reserved backbone atom "
+            "name".format(label, name)
+        )
+    if name == "OXT":
+        raise ValueError(
+            "{}: atom name {!r} is reserved for the terminal carbonyl "
+            "oxygen (OXT)".format(label, name)
+        )
+    if name in seen_names:
+        raise ValueError(
+            "{}: duplicate atom name {!r}".format(label, name)
+        )
+    return name
+
+
+def _validate_element_symbol(element: Any, label: str) -> str:
+    if isinstance(element, str) and element.upper() in _HEAVY_ONLY_HYDROGEN:
+        canonical = element.upper()
+        raise ValueError(
+            "{}: element {!r} ({}) is not allowed: custom residues are "
+            "heavy-atom only (hydrogen isotopes H, D and T are "
+            "rejected)".format(
+                label, element, _HEAVY_ONLY_HYDROGEN[canonical]
+            )
+        )
+    if not isinstance(element, str) or not _ELEMENT_RE.fullmatch(element):
+        raise ValueError(
+            "{}: element {!r} must be a 1-2 letter chemical element "
+            "symbol".format(label, element)
+        )
+    canonical = element.upper()
+    if canonical not in _ELEMENT_SYMBOLS:
+        raise ValueError(
+            "{}: element {!r} is not a recognized chemical element "
+            "symbol".format(label, element)
+        )
+    return canonical
+
+
+def _validate_refs_field(
+    refs: Any, label: str
+) -> Tuple[str, str, str]:
+    if not isinstance(refs, (list, tuple)):
+        raise ValueError(
+            "{}: refs must be a list of exactly three atom names".format(
+                label
+            )
+        )
+    if len(refs) != 3 or not all(isinstance(ref, str) for ref in refs):
+        raise ValueError(
+            "{}: refs must contain exactly three atom name strings, got "
+            "{!r}".format(label, refs)
+        )
+    if len(set(refs)) != 3:
+        raise ValueError(
+            "{}: refs must be three distinct atom names, got {!r}".format(
+                label, refs
+            )
+        )
+    return (refs[0], refs[1], refs[2])
+
+
+def _validate_geometry_number(
     label: str,
     field_name: str,
     value: Any,
     bounds: Tuple[float, float],
 ) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise _file_error(
-            path,
+        raise ValueError(
             "{}: {} must be a finite number, got {!r}".format(
                 label, field_name, value
-            ),
+            )
         )
     try:
         number = float(value)
     except OverflowError as error:
-        raise _file_error(
-            path,
+        raise ValueError(
             "{}: {} must be finite, got {!r}".format(
                 label, field_name, value
-            ),
+            )
         ) from error
     if not math.isfinite(number):
-        raise _file_error(
-            path,
+        raise ValueError(
             "{}: {} must be finite, got {!r}".format(
                 label, field_name, value
-            ),
+            )
         )
     low, high = bounds
     if number < low or number > high:
-        raise _file_error(
-            path,
+        raise ValueError(
             "{}: {} {!r} is outside the allowed range [{}, {}]".format(
                 label, field_name, value, low, high
-            ),
+            )
         )
     return number
 
 
+def _validate_method_value(method: Any, full_key: str) -> str:
+    if not isinstance(method, str) or not _METHOD_RE.fullmatch(method):
+        raise ValueError(
+            "residue {!r}: method {!r} must be a non-empty safe token "
+            "matching ^[A-Za-z0-9_.+-]+$ (no whitespace, commas, "
+            "parentheses or control characters)".format(full_key, method)
+        )
+    return method
+
+
+def _validate_site_value(site: Any, full_key: str) -> str:
+    if not isinstance(site, str) or not _SITE_RE.fullmatch(site):
+        raise ValueError(
+            "residue {!r}: site {!r} must be a safe token matching "
+            "^[A-Za-z0-9_.+-]*$ (empty allowed; no whitespace, commas, "
+            "parentheses or control characters)".format(full_key, site)
+        )
+    return site
+
+
+def _validate_parent_chirality(
+    parent: Any, chirality: Any, full_key: str
+) -> None:
+    if not isinstance(parent, str) or parent not in _PARENT_LETTERS:
+        raise ValueError(
+            "residue {!r}: parent {!r} must be a single-letter standard "
+            "amino acid code (ACDEFGHIKLMNPQRSTVWY or lowercase D forms; "
+            "ACE/NME not allowed)".format(full_key, parent)
+        )
+    if not isinstance(chirality, str) or chirality not in ("L", "D"):
+        raise ValueError(
+            "residue {!r}: chirality {!r} must be 'L' or 'D'".format(
+                full_key, chirality
+            )
+        )
+    expected_chirality = "L" if parent.isupper() else "D"
+    if chirality != expected_chirality:
+        raise ValueError(
+            "residue {!r}: chirality {!r} does not match parent {!r}; "
+            "uppercase parents require 'L' and lowercase parents require "
+            "'D'".format(full_key, chirality, parent)
+        )
+
+
+def _validate_pdb_name_value(pdb_name: Any, full_key: str) -> str:
+    if not isinstance(pdb_name, str) or not _PDB_NAME_RE.fullmatch(pdb_name):
+        raise ValueError(
+            "residue {!r}: invalid pdb_name {!r}: must be exactly 3 "
+            "uppercase ASCII alphanumeric characters [A-Z0-9]".format(
+                full_key, pdb_name
+            )
+        )
+    if pdb_name in _RESERVED_PDB_NAMES:
+        if pdb_name in _CAP_KEYS:
+            detail = "the cap name {!r}".format(pdb_name)
+        else:
+            detail = "standard residue {} ({})".format(
+                _STANDARD_PDB_TO_LETTER[pdb_name], pdb_name
+            )
+        raise ValueError(
+            "residue {!r}: pdb_name {!r} collides with standard residue "
+            "or cap: {}".format(full_key, pdb_name, detail)
+        )
+    try:
+        builtin_spec = residue_library.spec_for_pdb_name(pdb_name)
+    except (OSError, ValueError):
+        # Built-in data can be missing or corrupt; complete self-contained
+        # custom definitions remain usable, while catalog_info() and delta
+        # mode propagate the underlying built-in data error with its path.
+        builtin_spec = None
+    if builtin_spec is not None:
+        raise ValueError(
+            "residue {!r}: pdb_name {!r} collides with built-in library "
+            "product {!r}".format(full_key, pdb_name, builtin_spec.key)
+        )
+    return pdb_name
+
+
+def _validate_provenance_value(provenance: Any, full_key: str) -> None:
+    if not isinstance(provenance, dict):
+        raise ValueError(
+            "residue {!r}: provenance must be a JSON object (dict with "
+            "string keys), got {}".format(
+                full_key, type(provenance).__name__
+            )
+        )
+    seen_containers = set()
+
+    def walk(value: Any, path: str) -> None:
+        if value is None or isinstance(value, (str, bool)):
+            return
+        if isinstance(value, (int, float)):
+            if isinstance(value, float) and not math.isfinite(value):
+                raise ValueError(
+                    "residue {!r}: provenance at {} contains non-finite "
+                    "number {!r}; only finite JSON values are allowed".format(
+                        full_key, path, value
+                    )
+                )
+            return
+        if isinstance(value, dict):
+            container_id = id(value)
+            if container_id in seen_containers:
+                raise ValueError(
+                    "residue {!r}: provenance at {} contains a cyclic "
+                    "reference".format(full_key, path)
+                )
+            seen_containers.add(container_id)
+            try:
+                for key, item in value.items():
+                    if not isinstance(key, str):
+                        raise ValueError(
+                            "residue {!r}: provenance at {} has non-string "
+                            "key {!r}; JSON object keys must be "
+                            "strings".format(full_key, path, key)
+                        )
+                    walk(item, "{}[{!r}]".format(path, key))
+            finally:
+                seen_containers.remove(container_id)
+            return
+        if isinstance(value, list):
+            container_id = id(value)
+            if container_id in seen_containers:
+                raise ValueError(
+                    "residue {!r}: provenance at {} contains a cyclic "
+                    "reference".format(full_key, path)
+                )
+            seen_containers.add(container_id)
+            try:
+                for index, item in enumerate(value):
+                    walk(item, "{}[{}]".format(path, index))
+            finally:
+                seen_containers.remove(container_id)
+            return
+        raise ValueError(
+            "residue {!r}: provenance at {} has non-JSON type {} ({!r}); "
+            "allowed types are dict, list, str, int, finite float, bool "
+            "and null".format(
+                full_key, path, type(value).__name__, value
+            )
+        )
+
+    for key, value in provenance.items():
+        if not isinstance(key, str):
+            raise ValueError(
+                "residue {!r}: provenance has non-string key {!r}; JSON "
+                "object keys must be strings".format(full_key, key)
+            )
+        walk(value, "[{!r}]".format(key))
+    try:
+        json.dumps(provenance, allow_nan=False)
+    except (TypeError, ValueError, OverflowError) as error:
+        raise ValueError(
+            "residue {!r}: provenance is not JSON-serializable: {}".format(
+                full_key, error
+            )
+        ) from error
+
+
 def _parse_atom(
-    path: Path,
     residue_key: str,
     index: int,
     raw_atom: Any,
     seen_names: Sequence[str],
 ) -> AtomSpec:
-    label = "residue {!r} atom index {}".format(residue_key, index)
+    label = _atom_label(residue_key, index)
     if not isinstance(raw_atom, dict):
-        raise _file_error(path, "{}: atom entry must be a JSON object".format(label))
+        raise ValueError(
+            "{}: atom entry must be a JSON object".format(label)
+        )
     unknown = sorted(set(raw_atom) - _ALLOWED_ATOM_FIELDS)
     if unknown:
-        raise _file_error(
-            path,
+        raise ValueError(
             "{}: unknown field(s) {} (allowed: {})".format(
                 label,
                 ", ".join(repr(field) for field in unknown),
                 ", ".join(sorted(_ALLOWED_ATOM_FIELDS)),
-            ),
+            )
         )
     missing = [field for field in _REQUIRED_ATOM_FIELDS if field not in raw_atom]
     if missing:
-        raise _file_error(
-            path,
+        raise ValueError(
             "{}: missing required field(s): {}".format(
                 label, ", ".join(missing)
-            ),
+            )
         )
-
-    name = raw_atom["name"]
-    if not isinstance(name, str) or not _ATOM_NAME_RE.fullmatch(name):
-        raise _file_error(
-            path,
-            "{}: atom name {!r} must match ^[A-Z][A-Z0-9]{{0,3}}$ "
-            "(1-4 uppercase letters/digits starting with a letter)".format(
-                label, name
-            ),
-        )
-    label = "residue {!r} atom index {} ({!r})".format(
-        residue_key, index, name
+    name = _validate_atom_name(
+        raw_atom["name"], residue_key, index, seen_names
     )
-    if name in _BACKBONE_ATOM_SET:
-        raise _file_error(
-            path,
-            "{}: atom name {!r} collides with a reserved backbone atom "
-            "name".format(label, name),
-        )
-    if name == "OXT":
-        raise _file_error(
-            path,
-            "{}: atom name {!r} is reserved for the terminal carbonyl "
-            "oxygen (OXT)".format(label, name),
-        )
-    if name in seen_names:
-        raise _file_error(
-            path, "{}: duplicate atom name {!r}".format(label, name)
-        )
-
-    element = raw_atom["element"]
-    if not isinstance(element, str) or not _ELEMENT_RE.fullmatch(element):
-        raise _file_error(
-            path,
-            "{}: element {!r} must be a 1-2 letter element symbol".format(
-                label, element
-            ),
-        )
-    element = element.upper()
-
-    refs = raw_atom["refs"]
-    if not isinstance(refs, (list, tuple)):
-        raise _file_error(
-            path,
-            "{}: refs must be a list of exactly three atom names".format(
-                label
-            ),
-        )
-    if len(refs) != 3 or not all(isinstance(ref, str) for ref in refs):
-        raise _file_error(
-            path,
-            "{}: refs must contain exactly three atom name strings, got "
-            "{!r}".format(label, refs),
-        )
-    if len(set(refs)) != 3:
-        raise _file_error(
-            path,
-            "{}: refs must be three distinct atom names, got {!r}".format(
-                label, refs
-            ),
-        )
-
-    length = _parse_number(
-        path, label, "length", raw_atom["length"], _LENGTH_RANGE
+    label = _atom_label(residue_key, index, name)
+    element = _validate_element_symbol(raw_atom["element"], label)
+    refs = _validate_refs_field(raw_atom["refs"], label)
+    length = _validate_geometry_number(
+        label, "length", raw_atom["length"], _LENGTH_RANGE
     )
-    angle = _parse_number(
-        path, label, "angle", raw_atom["angle"], _ANGLE_RANGE
+    angle = _validate_geometry_number(
+        label, "angle", raw_atom["angle"], _ANGLE_RANGE
     )
-    dihedral = _parse_number(
-        path, label, "dihedral", raw_atom["dihedral"], _DIHEDRAL_RANGE
+    dihedral = _validate_geometry_number(
+        label, "dihedral", raw_atom["dihedral"], _DIHEDRAL_RANGE
     )
     return AtomSpec(
         name=name,
         element=element,
-        refs=(refs[0], refs[1], refs[2]),
+        refs=refs,
         length=length,
         angle=angle,
         dihedral=dihedral,
@@ -358,188 +680,155 @@ def _find_unplaced_ref(
     return None
 
 
-@lru_cache(maxsize=None)
 def _builtin_parent_sidechain_atoms(
     parent: str,
 ) -> Optional[Tuple[AtomSpec, ...]]:
+    data_path = residue_library.DATA_PATH
+    try:
+        data_path_text = str(data_path)
+    except Exception:
+        data_path_text = repr(data_path)
     try:
         catalog = residue_library._load_catalog()
-    except (OSError, ValueError):
-        return None
+    except FileNotFoundError as error:
+        raise FileNotFoundError(
+            "Residue library data file not found at {}; cannot resolve "
+            "parent {!r} side-chain atoms for custom residue delta "
+            "definition".format(data_path_text, parent)
+        ) from error
+    except (OSError, ValueError) as error:
+        raise ValueError(
+            "Could not read residue library data from {} while resolving "
+            "parent {!r} side-chain atoms for custom residue delta "
+            "definition: {}".format(data_path_text, parent, error)
+        ) from error
+    cache_key = (data_path_text, id(catalog), parent)
+    if cache_key in _BUILTIN_PARENT_ATOMS_CACHE:
+        return _BUILTIN_PARENT_ATOMS_CACHE[cache_key]
     parent_entry = catalog.get("parents", {}).get(parent)
-    if not isinstance(parent_entry, dict):
+    if parent_entry is None:
         return None
+    if not isinstance(parent_entry, dict):
+        raise ValueError(
+            "Built-in residue library parent {!r} entry at {} is invalid "
+            "(expected an object)".format(parent, data_path_text)
+        )
     raw_atoms = parent_entry.get("sidechain_atoms")
     if not isinstance(raw_atoms, list):
-        return None
+        raise ValueError(
+            "Built-in residue library parent {!r} at {} is missing a "
+            "valid 'sidechain_atoms' list".format(parent, data_path_text)
+        )
     try:
-        return tuple(atom_spec_from_dict(raw) for raw in raw_atoms)
-    except (TypeError, ValueError):
-        return None
+        atoms = tuple(atom_spec_from_dict(raw) for raw in raw_atoms)
+    except (TypeError, ValueError) as error:
+        raise ValueError(
+            "Built-in residue library parent {!r} side-chain atoms at {} "
+            "are invalid: {}".format(parent, data_path_text, error)
+        ) from error
+    _BUILTIN_PARENT_ATOMS_CACHE[cache_key] = atoms
+    return atoms
 
 
 def _parse_entry(
     path: Path, full_key: str, raw_entry: Any
 ) -> ResidueSpec:
+    try:
+        return _parse_entry_unwrapped(path.name, full_key, raw_entry)
+    except FileNotFoundError as error:
+        raise FileNotFoundError(
+            "Invalid custom residue file {}: {}".format(path, error)
+        ) from error
+    except ValueError as error:
+        raise _file_error(path, str(error)) from error
+
+
+def _parse_entry_unwrapped(
+    source_name: str, full_key: str, raw_entry: Any
+) -> ResidueSpec:
     if not isinstance(raw_entry, dict):
-        raise _file_error(
-            path, "residue {!r}: entry must be a JSON object".format(full_key)
+        raise ValueError(
+            "residue {!r}: entry must be a JSON object".format(full_key)
         )
     unknown = sorted(set(raw_entry) - _ALLOWED_ENTRY_FIELDS)
     if unknown:
-        raise _file_error(
-            path,
+        raise ValueError(
             "residue {!r}: unknown field(s) {} (allowed: {})".format(
                 full_key,
                 ", ".join(repr(field) for field in unknown),
                 ", ".join(sorted(_ALLOWED_ENTRY_FIELDS)),
-            ),
+            )
         )
     missing = [field for field in _REQUIRED_ENTRY_FIELDS if field not in raw_entry]
     if missing:
-        raise _file_error(
-            path,
+        raise ValueError(
             "residue {!r}: missing required field(s): {}".format(
                 full_key, ", ".join(missing)
-            ),
+            )
         )
 
     if raw_entry.get("equivalent_to") is not None:
-        raise _file_error(
-            path,
+        raise ValueError(
             "residue {!r}: equivalent_to must be omitted or null; custom "
-            "aliases are not supported".format(full_key),
+            "aliases are not supported".format(full_key)
         )
 
     if "key" in raw_entry:
         key_field = raw_entry["key"]
         if not isinstance(key_field, str) or not key_field:
-            raise _file_error(
-                path,
+            raise ValueError(
                 "residue {!r}: field 'key' must be a non-empty string".format(
                     full_key
-                ),
+                )
             )
         try:
             normalized_key = _normalize_custom_key(key_field)
         except ValueError as error:
-            raise _file_error(
-                path,
+            raise ValueError(
                 "residue {!r}: field 'key' is invalid: {}".format(
                     full_key, error
-                ),
+                )
             ) from error
         if normalized_key != full_key:
-            raise _file_error(
-                path,
+            raise ValueError(
                 "residue {!r}: field 'key' {!r} does not match the residue "
-                "ID".format(full_key, key_field),
+                "ID".format(full_key, key_field)
             )
 
-    pdb_name = raw_entry["pdb_name"]
-    if not isinstance(pdb_name, str) or not _PDB_NAME_RE.fullmatch(pdb_name):
-        raise _file_error(
-            path,
-            "residue {!r}: pdb_name {!r} must be exactly 3 uppercase ASCII "
-            "alphanumeric characters [A-Z0-9]".format(full_key, pdb_name),
-        )
-    if pdb_name in _RESERVED_PDB_NAMES:
-        if pdb_name in _CAP_KEYS:
-            detail = "the cap name {!r}".format(pdb_name)
-        else:
-            detail = "standard residue {} ({})".format(
-                _STANDARD_PDB_TO_LETTER[pdb_name], pdb_name
-            )
-        raise _file_error(
-            path,
-            "residue {!r}: pdb_name {!r} collides with {}".format(
-                full_key, pdb_name, detail
-            ),
-        )
-    try:
-        builtin_spec = residue_library.spec_for_pdb_name(pdb_name)
-    except FileNotFoundError:
-        builtin_spec = None
-    if builtin_spec is not None:
-        raise _file_error(
-            path,
-            "residue {!r}: pdb_name {!r} collides with built-in library "
-            "product {!r}".format(full_key, pdb_name, builtin_spec.key),
-        )
-
+    pdb_name = _validate_pdb_name_value(raw_entry["pdb_name"], full_key)
     parent = raw_entry["parent"]
-    if not isinstance(parent, str) or parent not in _PARENT_LETTERS:
-        raise _file_error(
-            path,
-            "residue {!r}: parent {!r} must be a single-letter standard "
-            "amino acid code (ACDEFGHIKLMNPQRSTVWY or lowercase D forms; "
-            "ACE/NME not allowed)".format(full_key, parent),
-        )
     chirality = raw_entry["chirality"]
-    if not isinstance(chirality, str) or chirality not in ("L", "D"):
-        raise _file_error(
-            path,
-            "residue {!r}: chirality {!r} must be 'L' or 'D'".format(
-                full_key, chirality
-            ),
-        )
-    expected_chirality = "L" if parent.isupper() else "D"
-    if chirality != expected_chirality:
-        raise _file_error(
-            path,
-            "residue {!r}: chirality {!r} does not match parent {!r}; "
-            "uppercase parents require 'L' and lowercase parents require "
-            "'D'".format(full_key, chirality, parent),
-        )
+    _validate_parent_chirality(parent, chirality, full_key)
 
     if "method" in raw_entry:
-        method = raw_entry["method"]
-        if not isinstance(method, str) or not method:
-            raise _file_error(
-                path,
-                "residue {!r}: method must be a non-empty string".format(
-                    full_key
-                ),
-            )
+        method = _validate_method_value(raw_entry["method"], full_key)
     else:
         method = _CUSTOM_METHOD_DEFAULT
 
     if "site" in raw_entry:
-        site = raw_entry["site"]
-        if not isinstance(site, str):
-            raise _file_error(
-                path,
-                "residue {!r}: site must be a string".format(full_key),
-            )
+        site = _validate_site_value(raw_entry["site"], full_key)
     else:
         site = ""
 
     if "provenance" in raw_entry:
-        provenance = raw_entry["provenance"]
-        if not isinstance(provenance, dict):
-            raise _file_error(
-                path,
-                "residue {!r}: provenance must be a JSON object".format(
-                    full_key
-                ),
-            )
-        provenance = copy.deepcopy(provenance)
+        provenance_raw = raw_entry["provenance"]
+        _validate_provenance_value(provenance_raw, full_key)
+        provenance = copy.deepcopy(provenance_raw)
     else:
         provenance = {
             "mode": "user",
-            "notes": "custom residue from {}".format(path.name),
+            "notes": "custom residue from {}".format(source_name),
         }
 
     raw_atoms = raw_entry["atoms"]
     if not isinstance(raw_atoms, list):
-        raise _file_error(
-            path,
-            "residue {!r}: atoms must be a JSON list".format(full_key),
+        raise ValueError(
+            "residue {!r}: atoms must be a JSON list".format(full_key)
         )
     parsed_atoms: List[AtomSpec] = []
     seen_names: List[str] = []
     for index, raw_atom in enumerate(raw_atoms):
-        atom = _parse_atom(path, full_key, index, raw_atom, seen_names)
+        atom = _parse_atom(full_key, index, raw_atom, seen_names)
         parsed_atoms.append(atom)
         seen_names.append(atom.name)
 
@@ -548,27 +837,25 @@ def _parse_entry(
     else:
         parent_atoms = _builtin_parent_sidechain_atoms(parent)
         if parent_atoms is None:
-            raise _file_error(
-                path,
+            raise ValueError(
                 "residue {!r}: atom list is not self-contained and parent "
                 "{!r} side-chain atoms are unavailable; delta mode cannot "
                 "be used, so a complete atom list (N, CA, C, O plus all "
                 "side-chain atoms) is required for this parent".format(
                     full_key, parent
-                ),
+                )
             )
         parent_names = {atom.name for atom in parent_atoms}
         for index, atom in enumerate(parsed_atoms):
             if atom.name in parent_names:
-                raise _file_error(
-                    path,
+                raise ValueError(
                     "residue {!r} atom index {} ({!r}): duplicate atom "
                     "name {!r} collides with parent {!r} side-chain atom; "
                     "provide the complete atom list (full-tree mode) or do "
                     "not redeclare parent side-chain atoms (delta mode only "
                     "adds new atoms)".format(
                         full_key, index, atom.name, atom.name, parent
-                    ),
+                    )
                 )
         delta_base = list(_BACKBONE_ATOM_NAMES) + [
             atom.name for atom in parent_atoms
@@ -585,8 +872,7 @@ def _parse_entry(
                 if parent_atoms
                 else ""
             )
-            raise _file_error(
-                path,
+            raise ValueError(
                 "residue {!r} atom index {} ({!r}): references unplaced "
                 "atom {!r} (available at this point: {}){}".format(
                     full_key,
@@ -595,7 +881,7 @@ def _parse_entry(
                     ref,
                     ", ".join(available),
                     parent_hint,
-                ),
+                )
             )
         full_atoms = parent_atoms + tuple(parsed_atoms)
 
@@ -706,7 +992,6 @@ def _load_custom_file(path: Path) -> List[ResidueSpec]:
     return _parse_custom_document(path, data)
 
 
-@lru_cache(maxsize=None)
 def _file_sha256(path_str: str) -> Optional[str]:
     try:
         digest = hashlib.sha256()
@@ -718,48 +1003,153 @@ def _file_sha256(path_str: str) -> Optional[str]:
         return None
 
 
-@lru_cache(maxsize=None)
 def _builtin_metadata() -> Dict[str, Any]:
     data_path = residue_library.DATA_PATH
-    path_str = str(data_path)
-    sha256 = _file_sha256(path_str)
-    metadata: Dict[str, Any] = {
-        "data_path": path_str,
-        "sha256": sha256,
-        "generated_at": None,
-        "sources": {},
-        "counts": {
-            "parents": 0,
-            "methods": 0,
-            "products": 0,
-            "novel": 0,
-            "aliases": 0,
-        },
-    }
+    try:
+        path_str = str(data_path)
+    except Exception:
+        path_str = repr(data_path)
     try:
         data = residue_library._load_catalog()
-    except (OSError, ValueError):
-        return metadata
+    except FileNotFoundError as error:
+        raise FileNotFoundError(
+            "Built-in residue library data file not found at {} while "
+            "reading catalog metadata: {}".format(path_str, error)
+        ) from error
+    except (OSError, ValueError) as error:
+        raise ValueError(
+            "Could not read built-in residue library data from {} while "
+            "reading catalog metadata: {}".format(path_str, error)
+        ) from error
+    cached = _BUILTIN_METADATA_CACHE.get(path_str)
+    if cached is not None and cached[0] is data:
+        return cached[1]
+    sha256 = _file_sha256(path_str)
     products = data.get("products", {})
     novel = sum(
         1
         for entry in products.values()
         if isinstance(entry, dict) and entry.get("equivalent_to") is None
     )
-    metadata.update(
-        {
-            "generated_at": data.get("generated_at"),
-            "sources": copy.deepcopy(data.get("sources", {})),
-            "counts": {
-                "parents": len(data.get("parents", {})),
-                "methods": len(data.get("methods", {})),
-                "products": len(products),
-                "novel": novel,
-                "aliases": len(products) - novel,
-            },
-        }
-    )
+    metadata: Dict[str, Any] = {
+        "data_path": path_str,
+        "sha256": sha256,
+        "generated_at": data.get("generated_at"),
+        "sources": copy.deepcopy(data.get("sources", {})),
+        "counts": {
+            "parents": len(data.get("parents", {})),
+            "methods": len(data.get("methods", {})),
+            "products": len(products),
+            "novel": novel,
+            "aliases": len(products) - novel,
+        },
+    }
+    _BUILTIN_METADATA_CACHE[path_str] = (data, metadata)
     return metadata
+
+
+def _validate_programmatic_spec(
+    spec: ResidueSpec, full_key: str
+) -> ResidueSpec:
+    if spec.equivalent_to is not None:
+        raise ValueError(
+            "residue {!r}: equivalent_to must be None; custom aliases are "
+            "not supported".format(full_key)
+        )
+    pdb_name = _validate_pdb_name_value(spec.pdb_name, full_key)
+    parent = spec.parent
+    chirality = spec.chirality
+    _validate_parent_chirality(parent, chirality, full_key)
+    method = spec.method
+    site = spec.site
+    method_omitted = method is None
+    site_omitted = site is None
+    if method_omitted:
+        method = _CUSTOM_METHOD_DEFAULT
+    if site_omitted:
+        site = ""
+    _validate_method_value(method, full_key)
+    _validate_site_value(site, full_key)
+    _validate_provenance_value(spec.provenance, full_key)
+
+    seen_names: List[str] = []
+    atoms_out: List[AtomSpec] = []
+    atoms_changed = False
+    for index, atom in enumerate(spec.atoms):
+        if not isinstance(atom, AtomSpec):
+            raise ValueError(
+                "residue {!r} atom index {} must be an AtomSpec, got "
+                "{}".format(full_key, index, type(atom).__name__)
+            )
+        name = _validate_atom_name(
+            atom.name, full_key, index, seen_names
+        )
+        label = _atom_label(full_key, index, name)
+        element = _validate_element_symbol(atom.element, label)
+        refs = _validate_refs_field(atom.refs, label)
+        _validate_geometry_number(
+            label, "length", atom.length, _LENGTH_RANGE
+        )
+        _validate_geometry_number(
+            label, "angle", atom.angle, _ANGLE_RANGE
+        )
+        _validate_geometry_number(
+            label, "dihedral", atom.dihedral, _DIHEDRAL_RANGE
+        )
+        seen_names.append(name)
+        if element != atom.element or refs != tuple(atom.refs):
+            atoms_out.append(
+                replace(atom, name=name, element=element, refs=refs)
+            )
+            atoms_changed = True
+        else:
+            atoms_out.append(atom)
+
+    failure = _find_unplaced_ref(atoms_out, _BACKBONE_ATOM_NAMES)
+    if failure is not None:
+        index, atom, ref, available = failure
+        hint = (
+            "; programmatic ResidueSpec atoms must provide a complete "
+            "self-contained atom list (delta expansion is only supported "
+            "for custom JSON files)"
+        )
+        if parent == "g":
+            hint += (
+                "; parent 'g' has no built-in side-chain atoms and "
+                "requires a complete atom list"
+            )
+        raise ValueError(
+            "residue {!r} atom index {} ({!r}): references unplaced atom "
+            "{!r} (available at this point: {}){}".format(
+                full_key,
+                index,
+                atom.name,
+                ref,
+                ", ".join(available),
+                hint,
+            )
+        )
+
+    if method_omitted or site_omitted or atoms_changed:
+        return replace(
+            spec,
+            pdb_name=pdb_name,
+            method=method,
+            site=site,
+            atoms=tuple(atoms_out),
+        )
+    return spec
+
+
+def _file_identity(path: Path):
+    try:
+        stat_result = path.stat()
+    except OSError:
+        try:
+            return ("resolved", str(path.resolve(strict=False)))
+        except (OSError, RuntimeError):
+            return ("realpath", os.path.realpath(str(path)))
+    return ("inode", stat_result.st_dev, stat_result.st_ino)
 
 
 class ResidueCatalog:
@@ -769,7 +1159,10 @@ class ResidueCatalog:
     :mod:`PeptideConstructor.residue_library`. Custom residues are keyed by
     ``"custom:<ID>"`` and sorted by full key; built-in entries always keep
     their library order. Standard residues and caps are resolved without
-    touching the built-in JSON data file.
+    touching the built-in JSON data file. Programmatic ``custom_specs`` are
+    validated with the same invariants as custom JSON files; file loading is
+    only available through :meth:`from_files` (a non-empty ``custom_paths``
+    argument to the constructor raises ``ValueError``).
     """
 
     def __init__(
@@ -777,6 +1170,38 @@ class ResidueCatalog:
         custom_specs: Optional[Mapping[str, ResidueSpec]] = None,
         custom_paths: Sequence[Union[str, Path]] = (),
     ):
+        """Create a catalog from validated programmatic ResidueSpec objects.
+
+        Programmatic specs enforce the same schema invariants as custom JSON
+        files (key/pdb/parent/chirality/atom/refs/element/geometry/method/
+        site/provenance/equivalent_to). Programmatic specs must provide
+        complete self-contained atom lists; delta expansion is only performed
+        for custom JSON files. ``method=None``/``site=None`` (the
+        :class:`ResidueSpec` defaults) are normalized to ``"custom"``/``""``
+        and lowercase element symbols are normalized to uppercase.
+        ``custom_paths`` must be empty: file loading is only performed by
+        :meth:`from_files`; a non-empty value raises ``ValueError`` directing
+        callers to ``from_files``.
+        """
+        if custom_paths is not None:
+            if isinstance(custom_paths, (str, Path)):
+                provided_paths = [custom_paths]
+            else:
+                try:
+                    provided_paths = list(custom_paths)
+                except TypeError as error:
+                    raise ValueError(
+                        "ResidueCatalog custom_paths must be empty; use "
+                        "ResidueCatalog.from_files(paths) to load custom "
+                        "residue files"
+                    ) from error
+            if provided_paths:
+                raise ValueError(
+                    "ResidueCatalog.__init__ does not load residue files "
+                    "from custom_paths; use ResidueCatalog.from_files(paths) "
+                    "to load custom residue files (or omit custom_paths when "
+                    "passing custom_specs)"
+                )
         if custom_specs is None:
             custom_specs = {}
         if not isinstance(custom_specs, Mapping):
@@ -797,94 +1222,53 @@ class ResidueCatalog:
                     "Custom residue {!r} must be a ResidueSpec, got "
                     "{}".format(full_key, type(spec).__name__)
                 )
-            if spec.key != full_key:
-                identifier = full_key[len(_CUSTOM_PREFIX):]
-                if spec.key == identifier:
-                    spec = replace(spec, key=full_key)
-                else:
-                    raise ValueError(
-                        "Custom residue spec key {!r} does not match mapping "
-                        "key {!r}".format(spec.key, full_key)
+            if not isinstance(spec.key, str) or not spec.key:
+                raise ValueError(
+                    "Custom residue spec key {!r} does not match mapping "
+                    "key {!r}".format(spec.key, full_key)
+                )
+            try:
+                normalized_spec_key = _normalize_custom_key(spec.key)
+            except ValueError as error:
+                raise ValueError(
+                    "Custom residue spec key {!r} is invalid: {}".format(
+                        spec.key, error
                     )
+                ) from error
+            if normalized_spec_key != full_key:
+                raise ValueError(
+                    "Custom residue spec key {!r} does not match mapping "
+                    "key {!r}".format(spec.key, full_key)
+                )
+            if spec.key != full_key:
+                spec = replace(spec, key=full_key)
             if full_key in normalized:
                 raise ValueError(
                     "Duplicate custom residue key {!r} in custom_specs".format(
                         full_key
                     )
                 )
-            normalized[full_key] = spec
+            normalized[full_key] = _validate_programmatic_spec(
+                spec, full_key
+            )
 
         self._custom_specs: Dict[str, ResidueSpec] = dict(
             sorted(normalized.items())
         )
-        if isinstance(custom_paths, (str, Path)):
-            custom_paths = (custom_paths,)
-        self._custom_files: Tuple[str, ...] = tuple(
-            str(path) for path in (custom_paths or ())
-        )
+        self._custom_files: Tuple[str, ...] = ()
         self._custom_pdb_names: Dict[str, ResidueSpec] = {}
         for full_key, spec in self._custom_specs.items():
             pdb_name = spec.pdb_name
-            if not isinstance(pdb_name, str) or not _PDB_NAME_RE.fullmatch(
-                pdb_name
-            ):
-                raise ValueError(
-                    "Custom residue {!r} has invalid pdb_name {!r}: expected "
-                    "3 uppercase ASCII alphanumeric characters".format(
-                        full_key, pdb_name
-                    )
-                )
-            if pdb_name in _RESERVED_PDB_NAMES:
-                raise ValueError(
-                    "Custom residue {!r} pdb_name {!r} collides with a "
-                    "standard residue or cap".format(full_key, pdb_name)
-                )
-            try:
-                builtin_spec = residue_library.spec_for_pdb_name(pdb_name)
-            except FileNotFoundError:
-                builtin_spec = None
-            if builtin_spec is not None:
-                raise ValueError(
-                    "Custom residue {!r} pdb_name {!r} collides with "
-                    "built-in library product {!r}".format(
-                        full_key, pdb_name, builtin_spec.key
-                    )
-                )
             if pdb_name in self._custom_pdb_names:
                 raise ValueError(
-                    "Custom residues {!r} and {!r} share pdb_name "
-                    "{!r}".format(
+                    "Custom residues {!r} and {!r} share pdb_name {!r}; "
+                    "pdb_name collides".format(
                         self._custom_pdb_names[pdb_name].key,
                         full_key,
                         pdb_name,
                     )
                 )
             self._custom_pdb_names[pdb_name] = spec
-            for index, atom in enumerate(spec.atoms):
-                if not isinstance(atom, AtomSpec):
-                    raise ValueError(
-                        "Custom residue {!r} atom index {} must be an "
-                        "AtomSpec, got {}".format(
-                            full_key, index, type(atom).__name__
-                        )
-                    )
-                if atom.name in _BACKBONE_ATOM_SET:
-                    raise ValueError(
-                        "Custom residue {!r} atom index {} ({!r}): atom "
-                        "name {!r} collides with a reserved backbone atom "
-                        "name".format(
-                            full_key, index, atom.name, atom.name
-                        )
-                    )
-                if atom.name == "OXT":
-                    raise ValueError(
-                        "Custom residue {!r} atom index {} ({!r}): atom "
-                        "name {!r} is reserved for the terminal carbonyl "
-                        "oxygen (OXT)".format(
-                            full_key, index, atom.name, atom.name
-                        )
-                    )
-        self._builtin_metadata_cache: Optional[Dict[str, Any]] = None
 
     @classmethod
     def default(cls) -> "ResidueCatalog":
@@ -900,10 +1284,14 @@ class ResidueCatalog:
     ) -> "ResidueCatalog":
         """Load custom residue JSON files and return a built-in+custom catalog.
 
-        Files are validated and merged in the order given. Missing files
-        raise :class:`FileNotFoundError`; invalid JSON or schema content
-        raises :class:`ValueError` with the file path and residue/atom context
-        in the message. An empty path sequence returns :meth:`default`.
+        Files are validated and merged in the order given. Identical files
+        referenced more than once (for example different relative spellings
+        or symlinks) are deduplicated by resolved file identity, keeping the
+        first spelling for :meth:`catalog_info`. Missing files raise
+        :class:`FileNotFoundError`; unreadable paths (directories, permission
+        errors) and invalid JSON or schema content raise :class:`ValueError`
+        with the file path and residue/atom context in the message. An empty
+        path sequence returns :meth:`default`.
         """
         if isinstance(paths, (str, Path)):
             given_paths = [paths]
@@ -912,10 +1300,19 @@ class ResidueCatalog:
         if not given_paths:
             return cls.default()
 
+        deduped_paths: List[Union[str, Path]] = []
+        seen_identities: Dict[object, str] = {}
+        for raw_path in given_paths:
+            identity = _file_identity(Path(raw_path))
+            if identity in seen_identities:
+                continue
+            seen_identities[identity] = str(raw_path)
+            deduped_paths.append(raw_path)
+
         custom_specs: Dict[str, ResidueSpec] = {}
         key_owners: Dict[str, str] = {}
         pdb_owners: Dict[str, Tuple[str, str]] = {}
-        for raw_path in given_paths:
+        for raw_path in deduped_paths:
             path = Path(raw_path)
             path_text = str(raw_path)
             for spec in _load_custom_file(path):
@@ -939,12 +1336,12 @@ class ResidueCatalog:
                 custom_specs[full_key] = spec
                 key_owners[full_key] = path_text
                 pdb_owners[pdb_name] = (full_key, path_text)
-        return cls(custom_specs=custom_specs, custom_paths=given_paths)
+        catalog = cls(custom_specs=custom_specs)
+        catalog._custom_files = tuple(str(path) for path in deduped_paths)
+        return catalog
 
     def _builtin_info(self) -> Dict[str, Any]:
-        if self._builtin_metadata_cache is None:
-            self._builtin_metadata_cache = _builtin_metadata()
-        return self._builtin_metadata_cache
+        return _builtin_metadata()
 
     def _unknown_key_error(self, key: str) -> ValueError:
         suggestions = self.suggest_keys(key, limit=3)
@@ -1041,10 +1438,15 @@ class ResidueCatalog:
             raise self._unknown_key_error(key) from error
 
     def spec_for_pdb_name(self, pdb_name: str) -> Optional[ResidueSpec]:
-        """Return the novel built-in or custom spec for a 3-letter PDB name."""
+        """Return the novel built-in or custom spec for a 3-letter PDB name.
+
+        The query is stripped of surrounding whitespace and normalized to
+        uppercase, so ``"myr"``, ``"Myr"`` and ``" MYR "`` all match ``MYR``.
+        Standard residue names, caps and aliases still return ``None``.
+        """
         if not isinstance(pdb_name, str):
             return None
-        name = pdb_name.strip()
+        name = pdb_name.strip().upper()
         if not name:
             return None
         if name in _RESERVED_PDB_NAMES:

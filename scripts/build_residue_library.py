@@ -1373,8 +1373,10 @@ def product_provenance(parent_key: str, method: str, site: str) -> Tuple[str, st
             "ccd_reference",
             "ALY",
             (
-                f"Internal length/angle/dihedral values computed from CCD ALY ideal coordinates "
-                f"(fetched {CCD_RETRIEVED}); CH->C1, OH->O1, CH3->C2."
+                f"Internal length/angle/dihedral values for the new acetyl atoms computed from CCD ALY "
+                f"ideal coordinates (fetched {CCD_RETRIEVED}); CH->C1, OH->O1, CH3->C2. Parent lysine "
+                "side-chain geometry (including corrected CE-NZ 1.469 A, CD-CE 1.529 A and CD-CE-NZ "
+                "109.5 deg from Geometry.py) is retained."
             ),
         )
     if method == "methylation" and parent_key == "K":
@@ -1384,7 +1386,8 @@ def product_provenance(parent_key: str, method: str, site: str) -> Tuple[str, st
             (
                 f"Internal length/angle/dihedral values for one methyl computed from CCD MLY "
                 f"(N,N-dimethyl-L-lysine) ideal coordinates (fetched {CCD_RETRIEVED}); MLY CH1->C1 "
-                "used for the monomethyl product while parent NZ geometry is retained."
+                "used for the monomethyl product while parent lysine geometry (including corrected "
+                "CE-NZ 1.469 A, CD-CE 1.529 A and CD-CE-NZ 109.5 deg from Geometry.py) is retained."
             ),
         )
     if method == "citrullination":
@@ -1753,7 +1756,14 @@ def build_catalog() -> Dict[str, Any]:
     sources = {
         "parent_geometry": (
             "Existing PeptideConstructor/Geometry.py and PeptideConstructor/PeptideBuilder.py standard "
-            "geometry; parent side-chain build trees replicate the existing make* functions exactly."
+            "geometry; parent side-chain build trees replicate the existing make* functions exactly. "
+            "Parent Lys/Tyr/Trp/Leu side-chain geometry in Geometry.py was corrected on 2026-12-18 "
+            "using wwPDB CCD parent ideal internal geometry (LYS, TYR, TRP, LEU; fetched in memory) as "
+            "the geometric reference: Lys CE-NZ/CD-CE lengths and CD-CE-NZ angle; symmetric planar Tyr "
+            "ring and CZ-OH 1.36 A; regularized planar fused indole ring in Trp with five-ring "
+            "lengths/angles based on CCD TRP ideal coordinates and a regular 1.39 A/120 deg benzene "
+            "ring; tetrahedral Leu CA-CB-CG and CD1-CG-CD2 angles. Backbone geometry and all other "
+            "parent geometries are unchanged."
         ),
         "parent_connectivity": (
             "Standard PDB three-letter names and side-chain heavy-atom names follow wwPDB CCD standard "
@@ -1766,10 +1776,12 @@ def build_catalog() -> Dict[str, Any]:
         "ccd_reference_components": CCD_REFERENCE_COMPONENTS,
         "ccd_reference_usage": (
             "CCD ideal coordinates were fetched in memory on 2026-12-18 and used to compute the embedded "
-            "internal length/angle/dihedral constants for SEP, TPO, PTR, TYS, ALY, MLY, CSO, MHO and CIR. "
-            "CCD-derived values are used only for the products/methods marked ccd_reference or noted as "
-            "adapting a named CCD component; all other numeric parameters are explicit standard covalent "
-            "geometry templates and are not claimed as CCD-extracted."
+            "internal length/angle/dihedral constants for SEP, TPO, PTR, TYS, ALY, MLY, CSO, MHO and CIR, "
+            "and as the geometric reference for the corrected LYS/TYR/TRP/LEU parent side-chain geometry "
+            "recorded in Geometry.py (parent entries do not carry ccd_reference provenance). CCD-derived "
+            "values for products are used only for the products/methods marked ccd_reference or noted as "
+            "adapting a named CCD component; all other product/modification numeric parameters are "
+            "explicit standard covalent geometry templates and are not claimed as CCD-extracted."
         ),
         "standard_geometry_note": (
             "Heteroatom additions, C-H substitution directions, halogen/nitro geometries, and standard "

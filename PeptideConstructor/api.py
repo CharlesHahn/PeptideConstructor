@@ -6,6 +6,8 @@ into a Bio.PDB structure with secondary-structure presets and per-residue
 rotamers. It is shared by the Python package and the command line interface.
 """
 
+import math
+import numbers
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 from Bio.PDB.Structure import Structure
@@ -27,6 +29,16 @@ _SECONDARY_STRUCTURES = ("l", "a", "b", "la", "lb")
 _Entry = Union[str, Tuple[float, float]]
 _NormalizedSS = List[Optional[_Entry]]
 _Rotamers = Dict[int, Sequence[float]]
+
+
+def _is_finite_real_number(value: object) -> bool:
+    """Return True for finite built-in real numbers (not booleans)."""
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except (OverflowError, TypeError, ValueError):
+        return False
 
 
 def _capped_sequence(
@@ -52,12 +64,11 @@ def _normalize_ss_entry(entry: object, index: int) -> Optional[_Entry]:
         return None if entry == "l" else entry
     if isinstance(entry, (list, tuple)):
         if len(entry) != 2 or not all(
-            isinstance(angle, (int, float)) and not isinstance(angle, bool)
-            for angle in entry
+            _is_finite_real_number(angle) for angle in entry
         ):
             raise ValueError(
                 "secondary_structure[{}] must be a (phi, psi_im1) pair of "
-                "numbers".format(index)
+                "numbers; both values must be finite numbers".format(index)
             )
         return (float(entry[0]), float(entry[1]))
     raise ValueError(
@@ -107,6 +118,13 @@ def _validate_rotamers(rotamers, length: int) -> _Rotamers:
             raise ValueError(
                 "rotamers[{}] must be a list or tuple of angles".format(index)
             )
+        for angle_index, angle in enumerate(values):
+            if not _is_finite_real_number(angle):
+                raise ValueError(
+                    "rotamers[{}][{}] must be a finite number".format(
+                        index, angle_index
+                    )
+                )
     return rotamers
 
 
@@ -336,7 +354,11 @@ def build_peptide(
         )
     if not sequence:
         raise ValueError("Peptide sequence must not be empty")
-    if cap not in (0, 1, 2, 3):
+    if (
+        isinstance(cap, bool)
+        or not isinstance(cap, int)
+        or cap not in (0, 1, 2, 3)
+    ):
         raise ValueError("cap must be one of 0, 1, 2 or 3")
     if isinstance(sequence, (list, tuple)):
         _validate_sequence_keys(sequence, catalog)

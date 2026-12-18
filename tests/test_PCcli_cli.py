@@ -389,9 +389,9 @@ def test_build_alias_token_header_map_and_manifest(workdir, capsys):
     assert entry["kind"] == "alias"
     assert entry["pdb_name"] == "ASP"
     assert entry["chirality"] == "L"
-    assert entry["parent"] is None
-    assert entry["method"] is None
-    assert entry["site"] is None
+    assert entry["parent"] == "N"
+    assert entry["method"] == "deamidation"
+    assert entry["site"] == "ND2"
     assert entry["equivalent_to"] == "D"
     assert entry["provenance"]["mode"] == "standard_alias"
 
@@ -2293,7 +2293,11 @@ def test_append_errors_clean(workdir, capsys):
         ["append", "-i", str(input_pdb), "-o", str(out), "-s", "X"], capsys
     )
     assert_clean_error(
-        code, stdout, stderr, "Invalid amino acid code(s) in sequence"
+        code,
+        stdout,
+        stderr,
+        "invalid residue token 'X' at position 1",
+        "Unknown residue key 'X'",
     )
     assert not out.exists()
 

@@ -1249,7 +1249,10 @@ def make_res_from_spec(segID: int, N, CA, C, O, spec_geo: SpecGeo) -> Residue:
 
     The backbone atoms are added exactly like standard residues, followed by
     the spec's complete heavy side-chain atom list in build order. Every atom
-    is placed from three already-placed reference atoms.
+    is placed from three already-placed reference atoms. The residue also
+    carries an internal marker referencing the spec so in-memory helpers such
+    as :func:`getReferenceResidue` can recognize it; this marker is not
+    written to PDB files.
     """
     if not isinstance(spec_geo, SpecGeo):
         raise TypeError(
@@ -1395,7 +1398,8 @@ def make_res_of_type(segID: int, N, CA, C, O, geo: Geo) -> Residue:
 
 
 def _geometry_from_key(key: str) -> Geo:
-    """Resolve a standard or library residue key to a geometry object."""
+    """Resolve a standard one-letter/cap key or built-in library key to a
+    geometry object. Custom ``"custom:<ID>"`` keys are not resolved here."""
     try:
         return geometry(key)
     except ValueError as standard_error:
@@ -1432,7 +1436,12 @@ def _is_library_residue(residue) -> bool:
 def initialize_res(residue: Union[Geo, str]) -> Structure:
     """Creates a new structure containing a single amino acid. The type and
     geometry of the amino acid are determined by the argument, which has to be
-    either a geometry object or a single-letter amino acid code.
+    either a geometry object or a residue key string: a standard one-letter
+    amino-acid code (uppercase L, lowercase D), ``"ACE"``/``"NME"``, or a
+    built-in library product/alias key such as ``"S:phosphorylation"``.
+    Custom ``"custom:<ID>"`` key strings are not resolved here (pass a
+    :class:`SpecGeo`/:class:`Geo` built from a ``ResidueCatalog`` instead).
+    ``"NME"`` is rejected because it is a C-terminal cap.
     The amino acid will be placed into chain A of model 0."""
 
     if isinstance(residue, Geo):
@@ -1500,9 +1509,18 @@ def getReferenceResidue(
     requested chain and model of the given structure (chain A, model 0 by
     default).
 
-    Raises ValueError when the model or chain is missing or the chain is
-    empty. This function is a helper function that should not normally be
-    called directly."""
+    Standard amino acids, ``ACE``/``NME`` caps, built-in library product PDB
+    names (including after a PDB reload), and in-memory custom residues
+    created from a :class:`SpecGeo` (which carry an internal residue-spec
+    marker) are recognized. A custom residue reloaded from a PDB file loses
+    that marker and its custom PDB name is not auto-recognized here; this
+    lower-level helper does not take a catalog and raises ValueError for such
+    a terminal residue instead.
+
+    Raises ValueError when the model or chain is missing, the chain is empty,
+    the index is out of range, or the selected residue is not a recognized
+    amino acid. This function is a helper function that should not normally
+    be called directly."""
 
     try:
         model = structure[model_id]
@@ -1705,9 +1723,14 @@ def add_residue(
     structure (chain A, model 0 by default), and returns the new structure.
     The residue to be added can be specified in two ways: either as a
     geometry object (in which case the remaining arguments phi, psi_im1, and
-    omega are ignored) or as a single-letter amino-acid code. In the latter
-    case, the optional arguments phi, psi_im1, and omega override the
-    corresponding backbone angles of the amino acid's default geometry.
+    omega are ignored) or as a residue key string: a standard one-letter
+    amino-acid code (uppercase L, lowercase D), ``"NME"`` (``"ACE"`` is
+    rejected here because it can only initialize a peptide), or a built-in
+    library product/alias key such as ``"S:phosphorylation"``. Custom
+    ``"custom:<ID>"`` key strings are not resolved here; pass a
+    :class:`SpecGeo`/:class:`Geo` built from a ``ResidueCatalog`` instead.
+    For a key string, the optional arguments phi, psi_im1, and omega override
+    the corresponding backbone angles of the residue's default geometry.
     Angles left as None keep the geometry defaults, and omega is used as
     given when provided."""
 
@@ -1794,6 +1817,16 @@ def add_terminal_OXT(
     requested chain and model of the given structure (chain A, model 0 by
     default), and returns the new structure. The OXT atom object will be
     contained in the last residue object of the structure.
+
+    The last residue is resolved through :func:`getReferenceResidue`, which
+    recognizes standard amino acids, built-in library product PDB names
+    (including after a PDB reload), and in-memory custom residues carrying an
+    internal residue-spec marker. A custom residue reloaded from a PDB file
+    lacks that marker and is not auto-recognized, so this function raises
+    ValueError for it; use built-in keys or catalog-aware high-level APIs for
+    reloaded custom structures. Capped residues, residues missing backbone
+    N/CA/C/O atoms, and residues that already carry OXT are also rejected by
+    this function.
 
     This function should be used only when the structure object is completed
     and no further residues need to be appended."""

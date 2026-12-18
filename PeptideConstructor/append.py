@@ -216,8 +216,9 @@ def append_residue(
         Structure to modify in place.
     residue : Geo or str
         Residue to append, either a geometry object or a residue key string
-        (a standard one-letter code, uppercase L / lowercase D, or a library
-        product/alias key such as ``"S:phosphorylation"``). ``"NME"`` appends
+        (a standard one-letter code, uppercase L / lowercase D, a library
+        product/alias key such as ``"S:phosphorylation"``, or a custom
+        ``"custom:<ID>"`` key when ``catalog`` is supplied). ``"NME"`` appends
         the ``NME`` C-terminal cap; ``"ACE"`` is rejected.
     phi, psi_im1, omega : float, optional
         Backbone angles overriding the geometry defaults. They are used only
@@ -352,10 +353,12 @@ def append_residues(
     ValueError
         If the model or chain is missing or empty, if the C-terminal residue
         is not one of the 20 standard amino acids (including ``ACE``/``NME``
-        caps, hetero residues, or residues missing N/CA/C/O), if
-        ``sequence`` is empty or contains a non-standard code, if
-        ``secondary_structure`` or ``rotamers`` is invalid, or if any new
-        residue number is already used.
+        caps, hetero residues, residues missing N/CA/C/O, library products or
+        custom residues), if ``sequence`` is empty, if a one-letter string
+        contains invalid amino-acid codes, if a list/tuple contains an
+        unknown key, ``ACE``/``NME`` cap or a custom key not defined in
+        ``catalog``, if ``secondary_structure`` or ``rotamers`` is invalid,
+        or if any new residue number is already used.
 
     Notes
     -----

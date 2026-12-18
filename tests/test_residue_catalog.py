@@ -1190,16 +1190,18 @@ def test_catalog_constructor_and_module_helpers(temp_dir):
         ),
         provenance={"mode": "user", "notes": "inline"},
     )
-    catalog = ResidueCatalog(
-        custom_specs={"MYRES": spec},
-        custom_paths=[Path("relative/custom.json")],
-    )
+    catalog = ResidueCatalog(custom_specs={"MYRES": spec})
     assert catalog.is_custom_key("custom:MYRES")
     assert catalog.product_keys()[-1] == "custom:MYRES"
     assert catalog.catalog_info()["custom_keys"] == ["custom:MYRES"]
-    assert catalog.catalog_info()["custom_files"] == [
-        "relative/custom.json"
-    ]
+    assert catalog.catalog_info()["custom_files"] == []
+    with pytest.raises(ValueError, match="from_files"):
+        ResidueCatalog(
+            custom_specs={"MYRES": spec},
+            custom_paths=[Path("relative/custom.json")],
+        )
+    with pytest.raises(ValueError, match="from_files"):
+        ResidueCatalog(custom_paths=["relative/custom.json"])
     built = build_peptide(["custom:MYRES"], catalog=catalog)
     assert resnames(built) == ["MYR"]
     assert atom_names(list(built[0]["A"])[0]) == [

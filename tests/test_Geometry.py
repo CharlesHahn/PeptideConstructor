@@ -277,9 +277,9 @@ def test_geometry_K():
     assert g.CB_CG_CD_CE_diangle == -179.6
     assert g.CB_CG_CD_angle == 111.79
     assert g.CB_CG_length == 1.52
-    assert g.CD_CE_NZ_angle == 124.79
-    assert g.CD_CE_length == 1.46
-    assert g.CE_NZ_length == 1.33
+    assert g.CD_CE_NZ_angle == 109.5
+    assert g.CD_CE_length == 1.529
+    assert g.CE_NZ_length == 1.469
     assert g.CG_CD_CE_NZ_diangle == 179.6
     assert g.CG_CD_CE_angle == 111.68
     assert g.CG_CD_length == 1.52
@@ -302,8 +302,8 @@ def test_geometry_L():
     assert isinstance(g, LeuGeo)
 
     assert g.CA_CB_CG_CD1_diangle == 174.9
-    assert g.CA_CB_CG_CD2_diangle == 66.7
-    assert g.CA_CB_CG_angle == 116.1
+    assert g.CA_CB_CG_CD2_diangle == 53.69
+    assert g.CA_CB_CG_angle == 109.5
     assert g.CA_CB_length == 1.52
     assert g.CA_C_N_angle == 116.642992978143
     assert g.CA_C_O_angle == 120.4647
@@ -586,28 +586,28 @@ def test_geometry_W():
     assert g.CA_C_length == 1.52
     assert g.CA_N_length == 1.46
     assert g.CB_CG_CD1_NE1_diangle == 180.0
-    assert g.CB_CG_CD1_angle == 127.07
+    assert g.CB_CG_CD1_angle == 126.50
     assert g.CB_CG_CD2_CE2_diangle == 180.0
     assert g.CB_CG_CD2_CE3_diangle == 0.0
-    assert g.CB_CG_CD2_angle == 126.66
+    assert g.CB_CG_CD2_angle == 126.51
     assert g.CB_CG_length == 1.5
-    assert g.CD1_NE1_length == 1.38
+    assert g.CD1_NE1_length == 1.3686
     assert g.CD2_CE2_CZ2_CH2_diangle == 0.0
     assert g.CD2_CE2_CZ2_angle == 120.0
-    assert g.CD2_CE2_length == 1.4
+    assert g.CD2_CE2_length == 1.39
     assert g.CD2_CE3_CZ3_angle == 120.0
-    assert g.CD2_CE3_length == 1.4
+    assert g.CD2_CE3_length == 1.39
     assert g.CE2_CZ2_CH2_angle == 120.0
-    assert g.CE2_CZ2_length == 1.4
-    assert g.CE3_CZ3_length == 1.4
-    assert g.CG_CD1_NE1_angle == 108.5
-    assert g.CG_CD1_length == 1.37
+    assert g.CE2_CZ2_length == 1.39
+    assert g.CE3_CZ3_length == 1.39
+    assert g.CG_CD1_NE1_angle == 109.93
+    assert g.CG_CD1_length == 1.3426
     assert g.CG_CD2_CE2_CZ2_diangle == 180.0
-    assert g.CG_CD2_CE2_angle == 108.5
+    assert g.CG_CD2_CE2_angle == 106.08
     assert g.CG_CD2_CE3_CZ3_diangle == 180.0
-    assert g.CG_CD2_CE3_angle == 133.83
-    assert g.CG_CD2_length == 1.43
-    assert g.CZ2_CH2_length == 1.4
+    assert g.CG_CD2_CE3_angle == 133.92
+    assert g.CG_CD2_length == 1.4639
+    assert g.CZ2_CH2_length == 1.39
     assert g.C_CA_CB_angle == 109.5
     assert g.C_N_CA_angle == 121.382215820277
     assert g.C_O_length == 1.23
@@ -635,9 +635,9 @@ def test_geometry_Y():
     assert g.CA_C_length == 1.52
     assert g.CA_N_length == 1.46
     assert g.CB_CG_CD1_CE1_diangle == 180.0
-    assert g.CB_CG_CD1_angle == 120.98
+    assert g.CB_CG_CD1_angle == 120.0
     assert g.CB_CG_CD2_CE2_diangle == 180.0
-    assert g.CB_CG_CD2_angle == 120.82
+    assert g.CB_CG_CD2_angle == 120.0
     assert g.CB_CG_length == 1.51
     assert g.CD1_CE1_CZ_OH_diangle == 180.0
     assert g.CD1_CE1_CZ_angle == 120.0
@@ -650,7 +650,7 @@ def test_geometry_Y():
     assert g.CG_CD1_length == 1.39
     assert g.CG_CD2_CE2_angle == 120.0
     assert g.CG_CD2_length == 1.39
-    assert g.CZ_OH_length == 1.39
+    assert g.CZ_OH_length == 1.36
     assert g.C_CA_CB_angle == 109.5
     assert g.C_N_CA_angle == 121.382215820277
     assert g.C_O_length == 1.23

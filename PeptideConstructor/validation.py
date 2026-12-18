@@ -128,6 +128,26 @@ class ValidationReport:
             )
         return "\n".join(lines)
 
+    def to_dict(self) -> Dict[str, object]:
+        """Return a JSON-serializable dictionary representation."""
+        return {
+            "ok": self.ok,
+            "summary": self.summary(),
+            "errors": len(self.errors),
+            "warnings": len(self.warnings),
+            "issues": [
+                {
+                    "severity": issue.severity,
+                    "code": issue.code,
+                    "residue_id": issue.residue_id,
+                    "message": issue.message,
+                    "value": _normalize_issue_number(issue.value),
+                    "expected": _normalize_issue_number(issue.expected),
+                }
+                for issue in self.issues
+            ],
+        }
+
     def raise_if_invalid(self) -> None:
         """Raise :class:`PeptideValidationError` when the report has errors."""
         if not self.ok:
@@ -176,15 +196,19 @@ def _atoms(residue: Residue, names: Sequence[str]) -> Optional[Tuple[Atom, ...]]
 def _distance(atom_a: Atom, atom_b: Atom) -> float:
     a = atom_a.coord
     b = atom_b.coord
-    return math.sqrt(
-        (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2
+    return float(
+        math.sqrt(
+            (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2
+        )
     )
 
 
 def _angle_degrees(atom_a: Atom, atom_b: Atom, atom_c: Atom) -> float:
-    return math.degrees(
-        calc_angle(
-            atom_a.get_vector(), atom_b.get_vector(), atom_c.get_vector()
+    return float(
+        math.degrees(
+            calc_angle(
+                atom_a.get_vector(), atom_b.get_vector(), atom_c.get_vector()
+            )
         )
     )
 
@@ -192,12 +216,14 @@ def _angle_degrees(atom_a: Atom, atom_b: Atom, atom_c: Atom) -> float:
 def _dihedral_degrees(
     atom_a: Atom, atom_b: Atom, atom_c: Atom, atom_d: Atom
 ) -> float:
-    return math.degrees(
-        calc_dihedral(
-            atom_a.get_vector(),
-            atom_b.get_vector(),
-            atom_c.get_vector(),
-            atom_d.get_vector(),
+    return float(
+        math.degrees(
+            calc_dihedral(
+                atom_a.get_vector(),
+                atom_b.get_vector(),
+                atom_c.get_vector(),
+                atom_d.get_vector(),
+            )
         )
     )
 
@@ -217,16 +243,18 @@ def _signed_volume(
         b[2] * c[0] - b[0] * c[2],
         b[0] * c[1] - b[1] * c[0],
     )
-    return normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2]
+    return float(normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2])
 
 
 def _chirality_volume(residue: Residue) -> float:
     """Signed volume of N, CA, C and CB around CA."""
-    return _signed_volume(
-        residue["N"].coord,
-        residue["CA"].coord,
-        residue["C"].coord,
-        residue["CB"].coord,
+    return float(
+        _signed_volume(
+            residue["N"].coord,
+            residue["CA"].coord,
+            residue["C"].coord,
+            residue["CB"].coord,
+        )
     )
 
 
@@ -239,6 +267,23 @@ def _l_chirality_sign() -> float:
     """
     alanine = next(iter(PeptideBuilder.initialize_res("A")[0]["A"]))
     return 1.0 if _chirality_volume(alanine) > 0 else -1.0
+
+
+def _normalize_issue_number(value):
+    """Return a built-in finite Python float/int (or ``None``) for an issue."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    if type(value) is int:
+        return value
+    if type(value) is float:
+        return value if math.isfinite(value) else None
+    try:
+        converted = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return value
+    return converted if math.isfinite(converted) else None
 
 
 def _add_issue(
@@ -256,8 +301,8 @@ def _add_issue(
             code=code,
             residue_id=residue_id,
             message=message,
-            value=value,
-            expected=expected,
+            value=_normalize_issue_number(value),
+            expected=_normalize_issue_number(expected),
         )
     )
 
@@ -393,6 +438,50 @@ def _check_cap_residue(
             )
 
 
+def _check_non_finite_coordinates(
+    report: ValidationReport, chain: Chain
+) -> set:
+    """Report non-finite atom coordinates and return affected residue ids.
+
+    The returned set contains ``id(residue)`` values so downstream geometry,
+    chirality and clash checks can skip residues whose coordinates cannot be
+    compared meaningfully.
+    """
+    affected = set()
+    for residue in chain.get_residues():
+        residue_id = residue.id[1]
+        resname = residue.get_resname().strip()
+        for atom in residue.get_atoms():
+            raw_coord = atom.get_coord()
+            try:
+                coords = tuple(
+                    float(raw_coord[index]) for index in range(3)
+                )
+            except (TypeError, ValueError, IndexError):
+                coords = None
+            finite = coords is not None and all(
+                math.isfinite(value) for value in coords
+            )
+            if finite:
+                continue
+            affected.add(id(residue))
+            if coords is not None:
+                coords_text = "({}, {}, {})".format(*coords)
+            else:
+                coords_text = repr(raw_coord)
+            _add_issue(
+                report,
+                "error",
+                "non_finite_coordinate",
+                residue_id,
+                "Atom {} of residue {} {} has non-finite coordinates "
+                "{}".format(
+                    atom.get_name(), resname, residue_id, coords_text
+                ),
+            )
+    return affected
+
+
 def _check_distance(
     report: ValidationReport,
     residue_id: int,
@@ -444,8 +533,12 @@ def _check_backbone_geometry(
     bond_tolerance: float,
     angle_tolerance: float,
     omega_tolerance: float,
+    non_finite_residues=None,
 ) -> None:
+    bad_residues = non_finite_residues or ()
     for index, (position, residue, one_letter) in enumerate(standard):
+        if id(residue) in bad_residues:
+            continue
         residue_id = residue.id[1]
         geo = geometry(one_letter)
 
@@ -511,6 +604,8 @@ def _check_backbone_geometry(
         if index + 1 >= len(standard):
             continue
         next_position, next_residue, next_letter = standard[index + 1]
+        if id(next_residue) in bad_residues:
+            continue
         if next_position == position + 1:
             _check_peptide_bond(
                 report,
@@ -649,6 +744,7 @@ def _check_sequence_and_chirality(
     report: ValidationReport,
     records: Sequence[Tuple[int, Residue, Optional[str], Optional[object]]],
     sequence: str,
+    non_finite_residues=None,
 ) -> None:
     if len(records) != len(sequence):
         _add_issue(
@@ -661,6 +757,7 @@ def _check_sequence_and_chirality(
         )
         return
 
+    bad_residues = non_finite_residues or ()
     expected_sign = _l_chirality_sign()
     for (_, residue, one_letter, spec), letter in zip(records, sequence):
         if spec is not None:
@@ -685,6 +782,8 @@ def _check_sequence_and_chirality(
                 "{!r}".format(residue.get_resname().strip(), one_letter, letter),
             )
             continue
+        if id(residue) in bad_residues:
+            continue
         if one_letter == "G" or "CB" not in residue:
             continue
         if _atoms(residue, ("N", "CA", "C")) is None:
@@ -708,6 +807,7 @@ def _check_sequence_and_chirality_keys(
     report: ValidationReport,
     records: Sequence[Tuple[int, Residue, Optional[str], Optional[object]]],
     expected_items: Sequence[Tuple[str, str, str]],
+    non_finite_residues=None,
 ) -> None:
     if len(records) != len(expected_items):
         _add_issue(
@@ -720,6 +820,7 @@ def _check_sequence_and_chirality_keys(
         )
         return
 
+    bad_residues = non_finite_residues or ()
     expected_sign = _l_chirality_sign()
     for (_, residue, one_letter, _), (
         key,
@@ -740,6 +841,8 @@ def _check_sequence_and_chirality_keys(
                     key,
                 ),
             )
+            continue
+        if id(residue) in bad_residues:
             continue
         if expected_pdb == "GLY" or "CB" not in residue:
             continue
@@ -763,7 +866,17 @@ def _check_clashes(
     report: ValidationReport,
     residues: Sequence[Residue],
     clash_cutoff: float,
+    non_finite_residues=None,
 ) -> None:
+    """Report heavy-atom clashes between non-adjacent chain residues.
+
+    Adjacent residues in chain/polymeric order (index difference 1) are
+    skipped because they are covalently linked; adjacency is based on order,
+    not residue numbers, so numbering gaps do not create false peptide-bond
+    clashes and non-adjacent residues that share numbers/insertion codes are
+    still checked.
+    """
+    bad_residues = non_finite_residues or ()
     heavy_atoms = []
     for residue in residues:
         atoms = [
@@ -774,8 +887,13 @@ def _check_clashes(
         heavy_atoms.append((residue, atoms))
 
     for index, (residue, atoms) in enumerate(heavy_atoms):
-        for other_residue, other_atoms in heavy_atoms[index + 1 :]:
-            if abs(residue.id[1] - other_residue.id[1]) <= 1:
+        if id(residue) in bad_residues:
+            continue
+        for other_index in range(index + 1, len(heavy_atoms)):
+            if other_index == index + 1:
+                continue
+            other_residue, other_atoms = heavy_atoms[other_index]
+            if id(other_residue) in bad_residues:
                 continue
             for atom in atoms:
                 for other in other_atoms:
@@ -815,10 +933,11 @@ def validate_structure(
 ) -> ValidationReport:
     """Check a built peptide for geometry and stereochemistry problems.
 
-    The structure is inspected but never modified. Bond lengths, bond angles,
-    peptide-bond planarity, cap/OXT placement, CA chirality and simple
-    heavy-atom clashes are reported as warnings or errors. A clean report is
-    not evidence of energetic or conformational stability.
+    The structure is inspected but never modified. Non-finite atom
+    coordinates, bond lengths, bond angles, peptide-bond planarity, cap/OXT
+    placement, CA chirality and simple heavy-atom clashes are reported as
+    warnings or errors. A clean report is not evidence of energetic or
+    conformational stability.
 
     Parameters
     ----------
@@ -855,9 +974,10 @@ def validate_structure(
         Whether to check heavy-atom clashes between non-adjacent residues
         (default True).
     clash_cutoff : float, optional
-        Distance below which two heavy atoms from residues with residue
-        numbers differing by more than one are reported as a clash, in
-        Angstrom (default 1.8).
+        Distance below which two heavy atoms from non-adjacent residues in
+        chain order are reported as a clash, in Angstrom (default 1.8).
+        Adjacent residue pairs (index difference 1 in the polymeric chain)
+        are skipped regardless of residue numbering.
     catalog : ResidueCatalog, optional
         Optional residue catalog supplying custom ``"custom:<ID>"`` residue
         keys and custom PDB names in addition to the built-in residue
@@ -894,6 +1014,7 @@ def validate_structure(
 
     chain = _get_chain(structure, model_id, chain_id)
     report = ValidationReport()
+    non_finite_residues = _check_non_finite_coordinates(report, chain)
     residues = [residue for residue in chain if residue.id[0] == " "]
     if not residues:
         _add_issue(
@@ -955,13 +1076,20 @@ def validate_structure(
         bond_tolerance,
         angle_tolerance,
         omega_tolerance,
+        non_finite_residues,
     )
     if isinstance(sequence, str):
-        _check_sequence_and_chirality(report, recognized, sequence)
+        _check_sequence_and_chirality(
+            report, recognized, sequence, non_finite_residues
+        )
     elif expected_items is not None:
-        _check_sequence_and_chirality_keys(report, recognized, expected_items)
+        _check_sequence_and_chirality_keys(
+            report, recognized, expected_items, non_finite_residues
+        )
     if check_clashes:
-        _check_clashes(report, polymeric, clash_cutoff)
+        _check_clashes(
+            report, polymeric, clash_cutoff, non_finite_residues
+        )
 
     if strict:
         report.raise_if_invalid()
