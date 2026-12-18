@@ -1,16 +1,17 @@
 """High-level peptide building API.
 
 This module is the single place that converts a one-letter peptide sequence
-(optionally capped) into a Bio.PDB structure with secondary-structure presets
-and per-residue rotamers. It is shared by the Python package and the command
-line interface.
+(or a list/tuple of standard and library residue keys), optionally capped,
+into a Bio.PDB structure with secondary-structure presets and per-residue
+rotamers. It is shared by the Python package and the command line interface.
 """
 
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 from Bio.PDB.Structure import Structure
 
-from . import Geometry, PeptideBuilder
+from . import Geometry, PeptideBuilder, residue_library
+from .residue_spec import SpecGeo
 
 _PRESETS = {
     "a": (-60.0, -50.0),
@@ -28,7 +29,9 @@ _NormalizedSS = List[Optional[_Entry]]
 _Rotamers = Dict[int, Sequence[float]]
 
 
-def _capped_sequence(sequence: str, cap: int) -> List[str]:
+def _capped_sequence(
+    sequence: Union[str, Sequence[str]], cap: int
+) -> List[str]:
     capped = list(sequence)
     if cap == 1:
         return ["ACE"] + capped + ["NME"]
@@ -117,6 +120,13 @@ def _apply_ss(geo, entry: _Entry) -> None:
 
 
 def _apply_rotamers(geo, index: int, residue: str, values: Sequence[float]) -> None:
+    if isinstance(geo, SpecGeo):
+        raise ValueError(
+            "residue '{}' at index {} does not support rotamers: Rotamers "
+            "are only supported for standard amino acids".format(
+                residue, index
+            )
+        )
     input_rotamers = getattr(geo, "inputRotamers", None)
     if not callable(input_rotamers):
         raise ValueError(
@@ -127,8 +137,27 @@ def _apply_rotamers(geo, index: int, residue: str, values: Sequence[float]) -> N
     input_rotamers(values)
 
 
-def _warn_d_preset(sequence: str, ss_entries: _NormalizedSS) -> None:
-    if not any(residue.islower() for residue in sequence):
+def _is_d_residue_key(key: str) -> bool:
+    if key in ("ACE", "NME"):
+        return False
+    if residue_library.is_standard_key(key):
+        return key.islower()
+    try:
+        return residue_library.chirality_for_key(key) == "D"
+    except (FileNotFoundError, ValueError):
+        return False
+
+
+def _sequence_has_d(sequence: Union[str, Sequence[str]]) -> bool:
+    if isinstance(sequence, str):
+        return any(residue.islower() for residue in sequence)
+    return any(_is_d_residue_key(key) for key in sequence)
+
+
+def _warn_d_preset(
+    sequence: Union[str, Sequence[str]], ss_entries: _NormalizedSS
+) -> None:
+    if not _sequence_has_d(sequence):
         return
     applied = []
     for entry in ss_entries:
@@ -147,15 +176,42 @@ def _warn_d_preset(sequence: str, ss_entries: _NormalizedSS) -> None:
     )
 
 
-def _warn_proline(sequence: str, ss_entries: _NormalizedSS) -> None:
+def _key_is_proline(key: str) -> bool:
+    if key in ("P", "p"):
+        return True
+    if residue_library.is_standard_key(key):
+        return False
+    try:
+        kind, value = residue_library.resolve_key(key)
+    except (FileNotFoundError, ValueError):
+        return False
+    if kind == "standard":
+        return value in ("P", "p")
+    return value.parent in ("P", "p")
+
+
+def _warn_proline(
+    sequence: Union[str, Sequence[str]], ss_entries: _NormalizedSS
+) -> None:
     for residue, entry in zip(sequence, ss_entries):
-        if residue in ("P", "p") and entry in ("a", "la"):
+        is_proline = (
+            residue in ("P", "p")
+            if isinstance(sequence, str)
+            else _key_is_proline(residue)
+        )
+        if is_proline and entry in ("a", "la"):
             print(
                 "\n=== Warning : Appling Alpha Helix to Proline or D-Proline may "
                 "cause coordinates conflicts. Structure Repair or Energy "
                 "Minimization may be needed ! ===\n"
             )
             return
+
+
+def _geometry_for_key(key: str):
+    if residue_library.is_standard_key(key):
+        return Geometry.geometry(key)
+    return residue_library.geometry_for_key(key)
 
 
 def _build_geometries(
@@ -165,7 +221,7 @@ def _build_geometries(
     offset = 1 if cap in (1, 2) else 0
     geos = []
     for position, residue in enumerate(capped):
-        geo = Geometry.geometry(residue)
+        geo = _geometry_for_key(residue)
         index = position - offset
         if 0 <= index < n_residues:
             entry = ss_entries[index]
@@ -177,8 +233,32 @@ def _build_geometries(
     return geos
 
 
+def _validate_sequence_keys(sequence: Sequence[str]) -> None:
+    for index, key in enumerate(sequence):
+        if not isinstance(key, str):
+            raise ValueError(
+                "Peptide sequence element at index {} must be a string "
+                "residue key, got {}".format(
+                    index, type(key).__name__
+                )
+            )
+        if key in ("ACE", "NME"):
+            raise ValueError(
+                "ACE and NME are terminal caps and cannot be sequence "
+                "residues; use the cap argument instead"
+            )
+        try:
+            residue_library.resolve_key(key)
+        except ValueError as error:
+            raise ValueError(
+                "Invalid residue key {!r} at index {}: {}".format(
+                    key, index, error
+                )
+            ) from error
+
+
 def build_peptide(
-    sequence: str,
+    sequence: Union[str, Sequence[str]],
     secondary_structure: Union[str, Sequence] = "l",
     cap: int = 0,
     rotamers: Optional[Dict[int, Sequence[float]]] = None,
@@ -187,9 +267,12 @@ def build_peptide(
 
     Parameters
     ----------
-    sequence : str
-        One-letter amino acid sequence. Uppercase letters are L amino acids,
-        lowercase letters are D amino acids.
+    sequence : str or list/tuple of str
+        Either a one-letter amino acid sequence (uppercase L, lowercase D),
+        or a list/tuple of residue keys. Each item may be a standard
+        one-letter key or a library product/alias key such as
+        ``"S:phosphorylation"``. ``ACE``/``NME`` caps are controlled by
+        ``cap`` and are rejected as sequence items.
     secondary_structure : str or list/tuple, optional
         Backbone preset applied to the input residues. A string must be one of
         ``"l"`` (keep geometry defaults), ``"a"`` (alpha helix), ``"b"`` (beta
@@ -211,7 +294,9 @@ def build_peptide(
         Mapping from 0-based input-residue index to a list/tuple of rotamer
         angles passed to that residue's ``inputRotamers``. Indices refer to
         the uncapped ``sequence``. Residues without rotamer support (for
-        example Ala, Gly and Pro) raise ``ValueError``.
+        example Ala, Gly, Pro and novel library products) raise
+        ``ValueError``. Aliases resolve to their equivalent standard residue
+        and therefore support rotamers only when that standard residue does.
 
     Notes
     -----
@@ -222,12 +307,17 @@ def build_peptide(
     degrees. This is an intentional correction so that capped D peptides
     keep a consistent terminal psi.
     """
-    if not isinstance(sequence, str):
-        raise ValueError("Peptide sequence must be a string")
+    if not isinstance(sequence, (str, list, tuple)):
+        raise ValueError(
+            "Peptide sequence must be a string or a list/tuple of residue "
+            "keys"
+        )
     if not sequence:
         raise ValueError("Peptide sequence must not be empty")
     if cap not in (0, 1, 2, 3):
         raise ValueError("cap must be one of 0, 1, 2 or 3")
+    if isinstance(sequence, (list, tuple)):
+        _validate_sequence_keys(sequence)
 
     ss_entries = _normalized_ss(secondary_structure, len(sequence))
     rotamer_map = _validate_rotamers(rotamers, len(sequence))
@@ -253,12 +343,15 @@ def build_peptide(
     return structure
 
 
-def seq2pep(sequence: str, cap: int = 0, ss: str = "l") -> Tuple[Structure, list]:
+def seq2pep(
+    sequence: Union[str, Sequence[str]], cap: int = 0, ss: str = "l"
+) -> Tuple[Structure, list]:
     """Convert a sequence into a peptide structure and its capped residue list.
 
     This keeps the legacy ``(structure, sequence)`` return contract. It calls
     :func:`build_peptide` and returns the capped residue names exactly as the
-    builder consumes them.
+    builder consumes them. ``sequence`` may be a one-letter string or a
+    list/tuple of standard/library residue keys.
     """
     structure = build_peptide(sequence, secondary_structure=ss, cap=cap)
     return structure, _capped_sequence(sequence, cap)

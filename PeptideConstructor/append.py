@@ -17,7 +17,7 @@ from Bio.PDB.Chain import Chain
 from Bio.PDB.Residue import Residue
 from Bio.PDB.Structure import Structure
 
-from . import PeptideBuilder
+from . import PeptideBuilder, residue_library
 from .Geometry import Geo, geometry
 from .api import (
     _apply_rotamers,
@@ -124,7 +124,7 @@ def _validate_new_numbering(
 
 
 def _build_append_geometries(
-    sequence: str,
+    sequence: Union[str, Sequence[str]],
     ss_entries: Sequence,
     rotamers: Dict[int, Sequence[float]],
 ) -> List[Geo]:
@@ -135,7 +135,7 @@ def _build_append_geometries(
     """
     geos = []
     for index, residue in enumerate(sequence):
-        geo = geometry(residue)
+        geo = _resolve_geometry(residue)
         entry = ss_entries[index]
         if entry is not None:
             _apply_ss(geo, entry)
@@ -143,6 +143,34 @@ def _build_append_geometries(
             _apply_rotamers(geo, index, residue, rotamers[index])
         geos.append(geo)
     return geos
+
+
+def _resolve_geometry(key: str) -> Geo:
+    if residue_library.is_standard_key(key):
+        return geometry(key)
+    return residue_library.geometry_for_key(key)
+
+
+def _validate_append_keys(sequence: Sequence[str]) -> None:
+    for index, key in enumerate(sequence):
+        if not isinstance(key, str):
+            raise ValueError(
+                "Peptide sequence element at index {} must be a string "
+                "residue key, got {}".format(index, type(key).__name__)
+            )
+        if key in _CAP_RESIDUES:
+            raise ValueError(
+                "ACE and NME caps cannot be appended as a sequence; use "
+                "append_residue() for NME"
+            )
+        try:
+            residue_library.resolve_key(key)
+        except ValueError as error:
+            raise ValueError(
+                "Invalid residue key {!r} at index {}: {}".format(
+                    key, index, error
+                )
+            ) from error
 
 
 def _append_geometries(
@@ -183,8 +211,9 @@ def append_residue(
     structure : Bio.PDB.Structure.Structure
         Structure to modify in place.
     residue : Geo or str
-        Residue to append, either a geometry object or a one-letter code
-        (uppercase L amino acid, lowercase D amino acid). ``"NME"`` appends
+        Residue to append, either a geometry object or a residue key string
+        (a standard one-letter code, uppercase L / lowercase D, or a library
+        product/alias key such as ``"S:phosphorylation"``). ``"NME"`` appends
         the ``NME`` C-terminal cap; ``"ACE"`` is rejected.
     phi, psi_im1, omega : float, optional
         Backbone angles overriding the geometry defaults. They are used only
@@ -227,7 +256,7 @@ def append_residue(
     if isinstance(residue, Geo):
         geo = residue
     elif isinstance(residue, str):
-        geo = geometry(residue)
+        geo = _resolve_geometry(residue)
         if phi is not None:
             geo.phi = phi
         if psi_im1 is not None:
@@ -257,7 +286,7 @@ def append_residue(
 
 def append_residues(
     structure: Structure,
-    sequence: str,
+    sequence: Union[str, Sequence[str]],
     secondary_structure: Union[str, Sequence] = "l",
     rotamers: Optional[Dict[int, Sequence[float]]] = None,
     *,
@@ -271,10 +300,11 @@ def append_residues(
     ----------
     structure : Bio.PDB.Structure.Structure
         Structure to modify in place.
-    sequence : str
-        One-letter amino acid sequence of the residues to append. Uppercase
-        letters are L amino acids and lowercase letters are D amino acids.
-        ``ACE``/``NME`` caps are not added automatically.
+    sequence : str or list/tuple of str
+        One-letter amino acid sequence (uppercase L, lowercase D), or a
+        list/tuple of standard and/or library residue keys such as
+        ``["A", "S:phosphorylation", "K"]``. ``ACE``/``NME`` caps are not
+        added automatically and are rejected as sequence items.
     secondary_structure : str or list/tuple, optional
         Backbone preset applied to the appended residues, with the same
         semantics as :func:`PeptideConstructor.api.build_peptide`: ``"l"``
@@ -320,19 +350,29 @@ def append_residues(
     chain = _get_chain(structure, model_id, chain_id)
     terminal = _terminal_residue(chain, chain_id)
 
-    if not isinstance(sequence, str):
-        raise ValueError("Peptide sequence must be a string")
+    if not isinstance(sequence, (str, list, tuple)):
+        raise ValueError(
+            "Peptide sequence must be a string or a list/tuple of residue "
+            "keys"
+        )
     if not sequence:
         raise ValueError("Peptide sequence must not be empty")
-    invalid = sorted(
-        {letter for letter in sequence if letter not in _VALID_RESIDUE_CODES}
-    )
-    if invalid:
-        raise ValueError(
-            "Invalid amino acid code(s) in sequence: {}".format(
-                ", ".join(repr(letter) for letter in invalid)
-            )
+    if isinstance(sequence, str):
+        invalid = sorted(
+            {
+                letter
+                for letter in sequence
+                if letter not in _VALID_RESIDUE_CODES
+            }
         )
+        if invalid:
+            raise ValueError(
+                "Invalid amino acid code(s) in sequence: {}".format(
+                    ", ".join(repr(letter) for letter in invalid)
+                )
+            )
+    else:
+        _validate_append_keys(sequence)
 
     ss_entries = _normalized_ss(secondary_structure, len(sequence))
     rotamer_map = _validate_rotamers(rotamers, len(sequence))

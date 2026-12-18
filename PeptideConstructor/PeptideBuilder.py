@@ -65,6 +65,7 @@ from .Geometry import (
     DTyrGeo,
     DValGeo,
 )
+from .residue_spec import ResidueSpec, SpecGeo
 
 
 __all__ = [
@@ -1243,8 +1244,108 @@ def makeTrp(segID: int, N, CA, C, O, geo: TrpGeo) -> Residue:
     return res
 
 
+def make_res_from_spec(segID: int, N, CA, C, O, spec_geo: SpecGeo) -> Residue:
+    """Create a modified residue from a :class:`SpecGeo`.
+
+    The backbone atoms are added exactly like standard residues, followed by
+    the spec's complete heavy side-chain atom list in build order. Every atom
+    is placed from three already-placed reference atoms.
+    """
+    if not isinstance(spec_geo, SpecGeo):
+        raise TypeError(
+            "spec_geo must be a SpecGeo, got {}".format(
+                type(spec_geo).__name__
+            )
+        )
+    spec = spec_geo.spec
+    res = Residue((" ", segID, " "), spec.pdb_name, "    ")
+    try:
+        res._peptideconstructor_residue_spec = spec
+    except AttributeError:
+        pass
+    res.add(N)
+    res.add(CA)
+    res.add(C)
+    res.add(O)
+    placed = {"N": N, "CA": CA, "C": C, "O": O}
+    for atom_spec in spec.atoms:
+        name = atom_spec.name
+        if not isinstance(name, str) or not name:
+            raise ValueError(
+                "Modified residue {!r} has an atom with an invalid "
+                "name".format(spec.key)
+            )
+        if name in placed:
+            raise ValueError(
+                "Duplicate atom name {!r} in modified residue {!r}".format(
+                    name, spec.key
+                )
+            )
+        refs = tuple(atom_spec.refs)
+        if len(refs) != 3:
+            raise ValueError(
+                "Atom {!r} of modified residue {!r} must reference exactly "
+                "three atoms".format(name, spec.key)
+            )
+        missing = [ref for ref in refs if ref not in placed]
+        if missing:
+            raise ValueError(
+                "Atom {!r} of modified residue {!r} references unplaced "
+                "atom(s): {}".format(name, spec.key, ", ".join(missing))
+            )
+        try:
+            length = float(atom_spec.length)
+            angle = float(atom_spec.angle)
+            dihedral = float(atom_spec.dihedral)
+        except (TypeError, ValueError) as error:
+            raise ValueError(
+                "Atom {!r} of modified residue {!r} has invalid geometry "
+                "parameters".format(name, spec.key)
+            ) from error
+        if not all(
+            math.isfinite(value) for value in (length, angle, dihedral)
+        ):
+            raise ValueError(
+                "Atom {!r} of modified residue {!r} has non-finite geometry "
+                "parameters".format(name, spec.key)
+            )
+        coord = calculateCoordinates(
+            placed[refs[0]],
+            placed[refs[1]],
+            placed[refs[2]],
+            length,
+            angle,
+            dihedral,
+        )
+        coord_array = np.asarray(coord, dtype=float)
+        if coord_array.shape != (3,) or not np.isfinite(coord_array).all():
+            raise ValueError(
+                "Atom {!r} of modified residue {!r} produced non-finite "
+                "coordinates".format(name, spec.key)
+            )
+        fullname = " " + name if len(name) < 4 else name
+        atom = Atom(
+            name,
+            coord_array,
+            0.0,
+            1.0,
+            " ",
+            fullname,
+            0,
+            atom_spec.element,
+        )
+        res.add(atom)
+        placed[name] = atom
+    return res
+
+
+_make_res_from_spec = make_res_from_spec
+
+
 def make_res_of_type(segID: int, N, CA, C, O, geo: Geo) -> Residue:
-    if isinstance(geo, AceGeo):
+    if isinstance(geo, SpecGeo):
+        res = make_res_from_spec(segID, N, CA, C, O, geo)
+    elif isinstance(geo, AceGeo):
         res = makeAce(segID, N, CA, C, O, geo)
     elif isinstance(geo, NmeGeo):
         res = makeNme(segID, N, CA, C, O, geo)
@@ -1293,6 +1394,41 @@ def make_res_of_type(segID: int, N, CA, C, O, geo: Geo) -> Residue:
     return res
 
 
+def _geometry_from_key(key: str) -> Geo:
+    """Resolve a standard or library residue key to a geometry object."""
+    try:
+        return geometry(key)
+    except ValueError as standard_error:
+        from . import residue_library
+
+        try:
+            return residue_library.geometry_for_key(key)
+        except (FileNotFoundError, ValueError):
+            raise standard_error
+
+
+def _is_library_residue(residue) -> bool:
+    """Return whether ``residue`` is a recognized novel library product."""
+    if not isinstance(residue, Residue):
+        return False
+    if residue.id[0] != " ":
+        return False
+    if isinstance(
+        getattr(residue, "_peptideconstructor_residue_spec", None),
+        ResidueSpec,
+    ):
+        return True
+    name = residue.get_resname().strip()
+    if not name or name in ("ACE", "NME"):
+        return False
+    from . import residue_library
+
+    try:
+        return residue_library.spec_for_pdb_name(name) is not None
+    except FileNotFoundError:
+        return False
+
+
 def initialize_res(residue: Union[Geo, str]) -> Structure:
     """Creates a new structure containing a single amino acid. The type and
     geometry of the amino acid are determined by the argument, which has to be
@@ -1302,7 +1438,7 @@ def initialize_res(residue: Union[Geo, str]) -> Structure:
     if isinstance(residue, Geo):
         geo = residue
     elif isinstance(residue, str):
-        geo = geometry(residue)
+        geo = _geometry_from_key(residue)
     else:
         raise ValueError("Invalid residue argument:", residue)
 
@@ -1406,7 +1542,7 @@ def getReferenceResidue(
     if name in ["ACE", "NME"]:
         pass
     else:
-        if not is_aa(resRef):
+        if not is_aa(resRef) and not _is_library_residue(resRef):
             raise ValueError("Reference residue is not an amino acid")
 
     return resRef
@@ -1578,7 +1714,7 @@ def add_residue(
     if isinstance(residue, Geo):
         geo = residue
     elif isinstance(residue, str):
-        geo = geometry(residue)
+        geo = _geometry_from_key(residue)
         if phi is not None:
             geo.phi = phi
         if psi_im1 is not None:

@@ -41,6 +41,8 @@ setup(
     license="MIT",
     license_files=["LICENSE.txt"],
     packages=["PeptideConstructor"],
+    package_data={"PeptideConstructor": ["data/*.json"]},
+    include_package_data=True,
     install_requires=INSTALL_REQUIRES,
     python_requires=">=3.7",
     extras_require={

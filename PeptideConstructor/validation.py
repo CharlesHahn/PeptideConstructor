@@ -15,7 +15,7 @@ default behaviour is to report issues and leave the structure untouched.
 import math
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 from Bio.PDB.Atom import Atom
 from Bio.PDB.Chain import Chain
@@ -23,7 +23,7 @@ from Bio.PDB.Residue import Residue
 from Bio.PDB.Structure import Structure
 from Bio.PDB.vectors import calc_angle, calc_dihedral
 
-from . import PeptideBuilder
+from . import PeptideBuilder, residue_library
 from .Geometry import Geo, geometry
 
 __all__ = [
@@ -61,6 +61,7 @@ THREE_TO_ONE: Dict[str, str] = {
 
 _CAP_RESIDUES = ("ACE", "NME")
 _STANDARD_BACKBONE = ("N", "CA", "C", "O")
+_ONE_TO_THREE = {letter: name for name, letter in THREE_TO_ONE.items()}
 
 
 @dataclass(frozen=True)
@@ -326,6 +327,21 @@ def _check_standard_residue(
     _check_missing_atoms(report, residue, _STANDARD_BACKBONE)
 
 
+def _check_library_residue(
+    report: ValidationReport,
+    residue: Residue,
+    position: int,
+    n_residues: int,
+    spec,
+) -> None:
+    _check_duplicate_atoms(report, residue)
+    _check_oxt_position(report, residue, position, n_residues, is_cap=False)
+    required = _STANDARD_BACKBONE + tuple(
+        atom.name for atom in spec.atoms
+    )
+    _check_missing_atoms(report, residue, required)
+
+
 def _check_cap_residue(
     report: ValidationReport,
     residue: Residue,
@@ -575,24 +591,87 @@ def _check_peptide_bond(
             )
 
 
+def _library_spec_for_pdb_name(name: str):
+    try:
+        return residue_library.spec_for_pdb_name(name)
+    except FileNotFoundError:
+        return None
+
+
+def _resolve_expected_sequence(
+    sequence: Sequence[str],
+) -> List[Tuple[str, str, str]]:
+    """Resolve a list/tuple sequence into expected PDB names and chirality."""
+    expected = []
+    for index, key in enumerate(sequence):
+        if not isinstance(key, str):
+            raise ValueError(
+                "sequence[{}] must be a string residue key, got {}".format(
+                    index, type(key).__name__
+                )
+            )
+        if key in _CAP_RESIDUES:
+            raise ValueError(
+                "sequence must not contain ACE or NME caps; caps are not "
+                "part of the uncapped sequence"
+            )
+        try:
+            kind, value = residue_library.resolve_key(key)
+        except ValueError as error:
+            raise ValueError(
+                "Invalid residue key {!r} at index {}: {}".format(
+                    key, index, error
+                )
+            ) from error
+        if kind == "standard":
+            if value in _CAP_RESIDUES:
+                raise ValueError(
+                    "sequence must not contain ACE or NME caps; caps are "
+                    "not part of the uncapped sequence"
+                )
+            expected.append(
+                (
+                    key,
+                    _ONE_TO_THREE[value.upper()],
+                    "L" if value.isupper() else "D",
+                )
+            )
+        else:
+            spec = value
+            expected.append((key, spec.pdb_name, spec.chirality))
+    return expected
+
+
 def _check_sequence_and_chirality(
     report: ValidationReport,
-    standard: Sequence[Tuple[int, Residue, str]],
+    records: Sequence[Tuple[int, Residue, Optional[str], Optional[object]]],
     sequence: str,
 ) -> None:
-    if len(standard) != len(sequence):
+    if len(records) != len(sequence):
         _add_issue(
             report,
             "error",
             "sequence_mismatch",
             None,
             "Sequence has {} residue(s) but the structure has {} standard "
-            "residue(s)".format(len(sequence), len(standard)),
+            "residue(s)".format(len(sequence), len(records)),
         )
         return
 
     expected_sign = _l_chirality_sign()
-    for (_, residue, one_letter), letter in zip(standard, sequence):
+    for (_, residue, one_letter, spec), letter in zip(records, sequence):
+        if spec is not None:
+            _add_issue(
+                report,
+                "error",
+                "sequence_mismatch",
+                residue.id[1],
+                "Structure residue {} ({}) does not match sequence letter "
+                "{!r}".format(
+                    residue.get_resname().strip(), spec.parent, letter
+                ),
+            )
+            continue
         if letter.upper() != one_letter:
             _add_issue(
                 report,
@@ -618,6 +697,61 @@ def _check_sequence_and_chirality(
                 residue.id[1],
                 "CA chirality does not match the {} configuration given by "
                 "the sequence".format(configuration),
+                value=volume,
+            )
+
+
+def _check_sequence_and_chirality_keys(
+    report: ValidationReport,
+    records: Sequence[Tuple[int, Residue, Optional[str], Optional[object]]],
+    expected_items: Sequence[Tuple[str, str, str]],
+) -> None:
+    if len(records) != len(expected_items):
+        _add_issue(
+            report,
+            "error",
+            "sequence_mismatch",
+            None,
+            "Sequence has {} residue(s) but the structure has {} "
+            "residue(s)".format(len(expected_items), len(records)),
+        )
+        return
+
+    expected_sign = _l_chirality_sign()
+    for (_, residue, one_letter, _), (
+        key,
+        expected_pdb,
+        expected_chirality,
+    ) in zip(records, expected_items):
+        actual_name = residue.get_resname().strip()
+        if actual_name != expected_pdb:
+            _add_issue(
+                report,
+                "error",
+                "sequence_mismatch",
+                residue.id[1],
+                "Structure residue {} ({}) does not match sequence residue "
+                "{!r}".format(
+                    actual_name,
+                    one_letter if one_letter is not None else actual_name,
+                    key,
+                ),
+            )
+            continue
+        if expected_pdb == "GLY" or "CB" not in residue:
+            continue
+        if _atoms(residue, ("N", "CA", "C")) is None:
+            continue
+        sign = expected_sign if expected_chirality == "L" else -expected_sign
+        volume = _chirality_volume(residue)
+        if volume * sign < 0:
+            _add_issue(
+                report,
+                "error",
+                "chirality_mismatch",
+                residue.id[1],
+                "CA chirality does not match the {} configuration given by "
+                "the sequence".format(expected_chirality),
                 value=volume,
             )
 
@@ -664,7 +798,7 @@ def _check_clashes(
 
 def validate_structure(
     structure: Structure,
-    sequence: Optional[str] = None,
+    sequence: Optional[Union[str, Sequence[str]]] = None,
     strict: bool = False,
     *,
     model_id: int = 0,
@@ -686,11 +820,15 @@ def validate_structure(
     ----------
     structure : Bio.PDB.Structure.Structure
         Structure to validate.
-    sequence : str, optional
-        Uncapped one-letter sequence of the standard residues, in structure
-        order. Uppercase letters expect L residues and lowercase letters
-        expect D residues. When given, the residue count, residue types and
-        CA chirality are checked. When omitted, chirality is not checked.
+    sequence : str or list/tuple of str, optional
+        Uncapped sequence of residues, in structure order. A string is a
+        standard one-letter sequence (uppercase L, lowercase D). A list/tuple
+        may contain standard one-letter keys and/or library product/alias
+        keys such as ``"S:phosphorylation"``; aliases expect their equivalent
+        standard residue. When given, the residue count, residue names and CA
+        chirality are checked. When omitted, sequence and chirality are not
+        checked (recognized library residues are still validated for atoms
+        and backbone geometry).
     strict : bool, optional
         When True, raise :class:`PeptideValidationError` if the report
         contains an error. When False (default), only report issues.
@@ -726,12 +864,20 @@ def validate_structure(
     ------
     ValueError
         If the requested model or chain does not exist, or if ``sequence``
-        is not a string.
+        is not a string, list/tuple, or ``None``.
     PeptideValidationError
         If ``strict`` is True and the report contains at least one error.
     """
-    if sequence is not None and not isinstance(sequence, str):
-        raise ValueError("sequence must be a string or None")
+    if sequence is not None and not isinstance(
+        sequence, (str, list, tuple)
+    ):
+        raise ValueError(
+            "sequence must be a string or a list/tuple of residue keys, or "
+            "None"
+        )
+    expected_items = None
+    if isinstance(sequence, (list, tuple)):
+        expected_items = _resolve_expected_sequence(sequence)
 
     chain = _get_chain(structure, model_id, chain_id)
     report = ValidationReport()
@@ -745,32 +891,62 @@ def validate_structure(
             "Chain {!r} contains no residues".format(chain_id),
         )
 
-    # (position in the chain, residue, one-letter code)
-    standard: List[Tuple[int, Residue, str]] = []
+    # (position in the chain, residue, geometry reference key)
+    backbone_records: List[Tuple[int, Residue, str]] = []
+    # (position in the chain, residue, standard one-letter or None, spec)
+    recognized: List[
+        Tuple[int, Residue, Optional[str], Optional[object]]
+    ] = []
     polymeric: List[Residue] = []
     for position, residue in enumerate(residues):
         name = residue.get_resname().strip()
         if name in THREE_TO_ONE:
             _check_standard_residue(report, residue, position, len(residues))
-            standard.append((position, residue, THREE_TO_ONE[name]))
+            one_letter = THREE_TO_ONE[name]
+            backbone_records.append((position, residue, one_letter))
+            recognized.append((position, residue, one_letter, None))
             polymeric.append(residue)
         elif name in _CAP_RESIDUES:
             _check_cap_residue(report, residue, position, len(residues))
             polymeric.append(residue)
         else:
-            _add_issue(
-                report,
-                "warning",
-                "unsupported_residue",
-                residue.id[1],
-                "Unsupported residue {} was skipped".format(name),
-            )
+            spec = _library_spec_for_pdb_name(name)
+            if spec is None:
+                marker = getattr(
+                    residue, "_peptideconstructor_residue_spec", None
+                )
+                if (
+                    marker is not None
+                    and getattr(marker, "pdb_name", None) == name
+                ):
+                    spec = marker
+            if spec is not None:
+                _check_library_residue(
+                    report, residue, position, len(residues), spec
+                )
+                backbone_records.append((position, residue, spec.parent))
+                recognized.append((position, residue, None, spec))
+                polymeric.append(residue)
+            else:
+                _add_issue(
+                    report,
+                    "warning",
+                    "unsupported_residue",
+                    residue.id[1],
+                    "Unsupported residue {} was skipped".format(name),
+                )
 
     _check_backbone_geometry(
-        report, standard, bond_tolerance, angle_tolerance, omega_tolerance
+        report,
+        backbone_records,
+        bond_tolerance,
+        angle_tolerance,
+        omega_tolerance,
     )
-    if sequence is not None:
-        _check_sequence_and_chirality(report, standard, sequence)
+    if isinstance(sequence, str):
+        _check_sequence_and_chirality(report, recognized, sequence)
+    elif expected_items is not None:
+        _check_sequence_and_chirality_keys(report, recognized, expected_items)
     if check_clashes:
         _check_clashes(report, polymeric, clash_cutoff)
 
