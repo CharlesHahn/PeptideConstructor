@@ -127,6 +127,7 @@ def _build_append_geometries(
     sequence: Union[str, Sequence[str]],
     ss_entries: Sequence,
     rotamers: Dict[int, Sequence[float]],
+    catalog=None,
 ) -> List[Geo]:
     """Create one geometry per appended residue without touching a structure.
 
@@ -135,7 +136,7 @@ def _build_append_geometries(
     """
     geos = []
     for index, residue in enumerate(sequence):
-        geo = _resolve_geometry(residue)
+        geo = _resolve_geometry(residue, catalog)
         entry = ss_entries[index]
         if entry is not None:
             _apply_ss(geo, entry)
@@ -145,13 +146,15 @@ def _build_append_geometries(
     return geos
 
 
-def _resolve_geometry(key: str) -> Geo:
-    if residue_library.is_standard_key(key):
+def _resolve_geometry(key: str, catalog=None) -> Geo:
+    effective_catalog = residue_library if catalog is None else catalog
+    if effective_catalog.is_standard_key(key):
         return geometry(key)
-    return residue_library.geometry_for_key(key)
+    return effective_catalog.geometry_for_key(key)
 
 
-def _validate_append_keys(sequence: Sequence[str]) -> None:
+def _validate_append_keys(sequence: Sequence[str], catalog=None) -> None:
+    effective_catalog = residue_library if catalog is None else catalog
     for index, key in enumerate(sequence):
         if not isinstance(key, str):
             raise ValueError(
@@ -164,7 +167,7 @@ def _validate_append_keys(sequence: Sequence[str]) -> None:
                 "append_residue() for NME"
             )
         try:
-            residue_library.resolve_key(key)
+            effective_catalog.resolve_key(key)
         except ValueError as error:
             raise ValueError(
                 "Invalid residue key {!r} at index {}: {}".format(
@@ -203,6 +206,7 @@ def append_residue(
     chain_id: str = "A",
     model_id: int = 0,
     preserve_oxt: bool = True,
+    catalog=None,
 ) -> Structure:
     """Append one residue to the C terminus of a chain.
 
@@ -229,6 +233,11 @@ def append_residue(
         appending and add a new ``OXT`` to the new terminus when True
         (default). When False, ``OXT`` is removed and not re-added. When the
         original terminus has no ``OXT``, none is added.
+    catalog : ResidueCatalog, optional
+        Optional residue catalog supplying custom ``"custom:<ID>"`` residue
+        keys in addition to standard and built-in library keys. When omitted,
+        only standard residues/caps and the built-in residue library are
+        available.
 
     Returns
     -------
@@ -256,7 +265,7 @@ def append_residue(
     if isinstance(residue, Geo):
         geo = residue
     elif isinstance(residue, str):
-        geo = _resolve_geometry(residue)
+        geo = _resolve_geometry(residue, catalog)
         if phi is not None:
             geo.phi = phi
         if psi_im1 is not None:
@@ -293,6 +302,7 @@ def append_residues(
     chain_id: str = "A",
     model_id: int = 0,
     preserve_oxt: bool = True,
+    catalog=None,
 ) -> Structure:
     """Append a sequence of residues to the C terminus of a chain.
 
@@ -303,8 +313,9 @@ def append_residues(
     sequence : str or list/tuple of str
         One-letter amino acid sequence (uppercase L, lowercase D), or a
         list/tuple of standard and/or library residue keys such as
-        ``["A", "S:phosphorylation", "K"]``. ``ACE``/``NME`` caps are not
-        added automatically and are rejected as sequence items.
+        ``["A", "S:phosphorylation", "K"]`` (or custom keys such as
+        ``"custom:MYRES"`` when ``catalog`` is supplied). ``ACE``/``NME`` caps
+        are not added automatically and are rejected as sequence items.
     secondary_structure : str or list/tuple, optional
         Backbone preset applied to the appended residues, with the same
         semantics as :func:`PeptideConstructor.api.build_peptide`: ``"l"``
@@ -325,6 +336,11 @@ def append_residues(
         appending and add a new ``OXT`` to the new terminus when True
         (default). When False, ``OXT`` is removed and not re-added. When the
         original terminus has no ``OXT``, none is added.
+    catalog : ResidueCatalog, optional
+        Optional residue catalog supplying custom ``"custom:<ID>"`` residue
+        keys in addition to standard and built-in library keys. When omitted,
+        only standard residues/caps and the built-in residue library are
+        available.
 
     Returns
     -------
@@ -372,15 +388,15 @@ def append_residues(
                 )
             )
     else:
-        _validate_append_keys(sequence)
+        _validate_append_keys(sequence, catalog)
 
     ss_entries = _normalized_ss(secondary_structure, len(sequence))
     rotamer_map = _validate_rotamers(rotamers, len(sequence))
 
-    _warn_d_preset(sequence, ss_entries)
-    _warn_proline(sequence, ss_entries)
+    _warn_d_preset(sequence, ss_entries, catalog)
+    _warn_proline(sequence, ss_entries, catalog)
 
-    geos = _build_append_geometries(sequence, ss_entries, rotamer_map)
+    geos = _build_append_geometries(sequence, ss_entries, rotamer_map, catalog)
     _validate_new_numbering(chain, terminal, len(sequence), chain_id)
 
     _append_geometries(

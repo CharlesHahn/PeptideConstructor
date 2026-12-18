@@ -137,27 +137,32 @@ def _apply_rotamers(geo, index: int, residue: str, values: Sequence[float]) -> N
     input_rotamers(values)
 
 
-def _is_d_residue_key(key: str) -> bool:
+def _is_d_residue_key(key: str, catalog=None) -> bool:
     if key in ("ACE", "NME"):
         return False
-    if residue_library.is_standard_key(key):
+    effective_catalog = residue_library if catalog is None else catalog
+    if effective_catalog.is_standard_key(key):
         return key.islower()
     try:
-        return residue_library.chirality_for_key(key) == "D"
+        return effective_catalog.chirality_for_key(key) == "D"
     except (FileNotFoundError, ValueError):
         return False
 
 
-def _sequence_has_d(sequence: Union[str, Sequence[str]]) -> bool:
+def _sequence_has_d(
+    sequence: Union[str, Sequence[str]], catalog=None
+) -> bool:
     if isinstance(sequence, str):
         return any(residue.islower() for residue in sequence)
-    return any(_is_d_residue_key(key) for key in sequence)
+    return any(_is_d_residue_key(key, catalog) for key in sequence)
 
 
 def _warn_d_preset(
-    sequence: Union[str, Sequence[str]], ss_entries: _NormalizedSS
+    sequence: Union[str, Sequence[str]],
+    ss_entries: _NormalizedSS,
+    catalog=None,
 ) -> None:
-    if not _sequence_has_d(sequence):
+    if not _sequence_has_d(sequence, catalog):
         return
     applied = []
     for entry in ss_entries:
@@ -176,13 +181,14 @@ def _warn_d_preset(
     )
 
 
-def _key_is_proline(key: str) -> bool:
+def _key_is_proline(key: str, catalog=None) -> bool:
+    effective_catalog = residue_library if catalog is None else catalog
     if key in ("P", "p"):
         return True
-    if residue_library.is_standard_key(key):
+    if effective_catalog.is_standard_key(key):
         return False
     try:
-        kind, value = residue_library.resolve_key(key)
+        kind, value = effective_catalog.resolve_key(key)
     except (FileNotFoundError, ValueError):
         return False
     if kind == "standard":
@@ -191,13 +197,15 @@ def _key_is_proline(key: str) -> bool:
 
 
 def _warn_proline(
-    sequence: Union[str, Sequence[str]], ss_entries: _NormalizedSS
+    sequence: Union[str, Sequence[str]],
+    ss_entries: _NormalizedSS,
+    catalog=None,
 ) -> None:
     for residue, entry in zip(sequence, ss_entries):
         is_proline = (
             residue in ("P", "p")
             if isinstance(sequence, str)
-            else _key_is_proline(residue)
+            else _key_is_proline(residue, catalog)
         )
         if is_proline and entry in ("a", "la"):
             print(
@@ -208,20 +216,25 @@ def _warn_proline(
             return
 
 
-def _geometry_for_key(key: str):
-    if residue_library.is_standard_key(key):
+def _geometry_for_key(key: str, catalog=None):
+    effective_catalog = residue_library if catalog is None else catalog
+    if effective_catalog.is_standard_key(key):
         return Geometry.geometry(key)
-    return residue_library.geometry_for_key(key)
+    return effective_catalog.geometry_for_key(key)
 
 
 def _build_geometries(
-    capped: List[str], ss_entries: _NormalizedSS, cap: int, rotamers: _Rotamers
+    capped: List[str],
+    ss_entries: _NormalizedSS,
+    cap: int,
+    rotamers: _Rotamers,
+    catalog=None,
 ) -> List[object]:
     n_residues = len(ss_entries)
     offset = 1 if cap in (1, 2) else 0
     geos = []
     for position, residue in enumerate(capped):
-        geo = _geometry_for_key(residue)
+        geo = _geometry_for_key(residue, catalog)
         index = position - offset
         if 0 <= index < n_residues:
             entry = ss_entries[index]
@@ -233,7 +246,8 @@ def _build_geometries(
     return geos
 
 
-def _validate_sequence_keys(sequence: Sequence[str]) -> None:
+def _validate_sequence_keys(sequence: Sequence[str], catalog=None) -> None:
+    effective_catalog = residue_library if catalog is None else catalog
     for index, key in enumerate(sequence):
         if not isinstance(key, str):
             raise ValueError(
@@ -248,7 +262,7 @@ def _validate_sequence_keys(sequence: Sequence[str]) -> None:
                 "residues; use the cap argument instead"
             )
         try:
-            residue_library.resolve_key(key)
+            effective_catalog.resolve_key(key)
         except ValueError as error:
             raise ValueError(
                 "Invalid residue key {!r} at index {}: {}".format(
@@ -262,6 +276,8 @@ def build_peptide(
     secondary_structure: Union[str, Sequence] = "l",
     cap: int = 0,
     rotamers: Optional[Dict[int, Sequence[float]]] = None,
+    *,
+    catalog=None,
 ) -> Structure:
     """Build a peptide structure from a sequence and return a ``Structure``.
 
@@ -271,8 +287,9 @@ def build_peptide(
         Either a one-letter amino acid sequence (uppercase L, lowercase D),
         or a list/tuple of residue keys. Each item may be a standard
         one-letter key or a library product/alias key such as
-        ``"S:phosphorylation"``. ``ACE``/``NME`` caps are controlled by
-        ``cap`` and are rejected as sequence items.
+        ``"S:phosphorylation"``; when ``catalog`` is supplied, custom keys
+        such as ``"custom:MYRES"`` are also accepted. ``ACE``/``NME`` caps are
+        controlled by ``cap`` and are rejected as sequence items.
     secondary_structure : str or list/tuple, optional
         Backbone preset applied to the input residues. A string must be one of
         ``"l"`` (keep geometry defaults), ``"a"`` (alpha helix), ``"b"`` (beta
@@ -297,6 +314,11 @@ def build_peptide(
         example Ala, Gly, Pro and novel library products) raise
         ``ValueError``. Aliases resolve to their equivalent standard residue
         and therefore support rotamers only when that standard residue does.
+    catalog : ResidueCatalog, optional
+        Optional residue catalog supplying custom ``"custom:<ID>"`` residue
+        keys in addition to standard and built-in library keys. When omitted,
+        only standard residues/caps and the built-in residue library are
+        available.
 
     Notes
     -----
@@ -317,16 +339,16 @@ def build_peptide(
     if cap not in (0, 1, 2, 3):
         raise ValueError("cap must be one of 0, 1, 2 or 3")
     if isinstance(sequence, (list, tuple)):
-        _validate_sequence_keys(sequence)
+        _validate_sequence_keys(sequence, catalog)
 
     ss_entries = _normalized_ss(secondary_structure, len(sequence))
     rotamer_map = _validate_rotamers(rotamers, len(sequence))
 
-    _warn_d_preset(sequence, ss_entries)
-    _warn_proline(sequence, ss_entries)
+    _warn_d_preset(sequence, ss_entries, catalog)
+    _warn_proline(sequence, ss_entries, catalog)
 
     capped = _capped_sequence(sequence, cap)
-    geos = _build_geometries(capped, ss_entries, cap, rotamer_map)
+    geos = _build_geometries(capped, ss_entries, cap, rotamer_map, catalog)
 
     # In add_residue() a geometry's psi_im1 is the preceding residue's psi,
     # so the NME cap carries the terminal psi of the last input residue.
@@ -344,7 +366,11 @@ def build_peptide(
 
 
 def seq2pep(
-    sequence: Union[str, Sequence[str]], cap: int = 0, ss: str = "l"
+    sequence: Union[str, Sequence[str]],
+    cap: int = 0,
+    ss: Union[str, Sequence] = "l",
+    *,
+    catalog=None,
 ) -> Tuple[Structure, list]:
     """Convert a sequence into a peptide structure and its capped residue list.
 
@@ -352,6 +378,10 @@ def seq2pep(
     :func:`build_peptide` and returns the capped residue names exactly as the
     builder consumes them. ``sequence`` may be a one-letter string or a
     list/tuple of standard/library residue keys.
+    ``catalog`` is forwarded to :func:`build_peptide` for custom residue
+    keys.
     """
-    structure = build_peptide(sequence, secondary_structure=ss, cap=cap)
+    structure = build_peptide(
+        sequence, secondary_structure=ss, cap=cap, catalog=catalog
+    )
     return structure, _capped_sequence(sequence, cap)

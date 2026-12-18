@@ -591,17 +591,20 @@ def _check_peptide_bond(
             )
 
 
-def _library_spec_for_pdb_name(name: str):
+def _library_spec_for_pdb_name(name: str, catalog=None):
+    effective_catalog = residue_library if catalog is None else catalog
     try:
-        return residue_library.spec_for_pdb_name(name)
+        return effective_catalog.spec_for_pdb_name(name)
     except FileNotFoundError:
         return None
 
 
 def _resolve_expected_sequence(
     sequence: Sequence[str],
+    catalog=None,
 ) -> List[Tuple[str, str, str]]:
     """Resolve a list/tuple sequence into expected PDB names and chirality."""
+    effective_catalog = residue_library if catalog is None else catalog
     expected = []
     for index, key in enumerate(sequence):
         if not isinstance(key, str):
@@ -616,7 +619,7 @@ def _resolve_expected_sequence(
                 "part of the uncapped sequence"
             )
         try:
-            kind, value = residue_library.resolve_key(key)
+            kind, value = effective_catalog.resolve_key(key)
         except ValueError as error:
             raise ValueError(
                 "Invalid residue key {!r} at index {}: {}".format(
@@ -808,6 +811,7 @@ def validate_structure(
     omega_tolerance: float = 30.0,
     check_clashes: bool = True,
     clash_cutoff: float = 1.8,
+    catalog=None,
 ) -> ValidationReport:
     """Check a built peptide for geometry and stereochemistry problems.
 
@@ -824,11 +828,12 @@ def validate_structure(
         Uncapped sequence of residues, in structure order. A string is a
         standard one-letter sequence (uppercase L, lowercase D). A list/tuple
         may contain standard one-letter keys and/or library product/alias
-        keys such as ``"S:phosphorylation"``; aliases expect their equivalent
-        standard residue. When given, the residue count, residue names and CA
-        chirality are checked. When omitted, sequence and chirality are not
-        checked (recognized library residues are still validated for atoms
-        and backbone geometry).
+        keys such as ``"S:phosphorylation"`` (and custom keys such as
+        ``"custom:MYRES"`` when ``catalog`` is supplied); aliases expect their
+        equivalent standard residue. When given, the residue count, residue
+        names and CA chirality are checked. When omitted, sequence and
+        chirality are not checked (recognized library residues are still
+        validated for atoms and backbone geometry).
     strict : bool, optional
         When True, raise :class:`PeptideValidationError` if the report
         contains an error. When False (default), only report issues.
@@ -853,6 +858,11 @@ def validate_structure(
         Distance below which two heavy atoms from residues with residue
         numbers differing by more than one are reported as a clash, in
         Angstrom (default 1.8).
+    catalog : ResidueCatalog, optional
+        Optional residue catalog supplying custom ``"custom:<ID>"`` residue
+        keys and custom PDB names in addition to the built-in residue
+        library. When omitted, only standard residues/caps and the built-in
+        library are recognized.
 
     Returns
     -------
@@ -875,9 +885,12 @@ def validate_structure(
             "sequence must be a string or a list/tuple of residue keys, or "
             "None"
         )
+    effective_catalog = residue_library if catalog is None else catalog
     expected_items = None
     if isinstance(sequence, (list, tuple)):
-        expected_items = _resolve_expected_sequence(sequence)
+        expected_items = _resolve_expected_sequence(
+            sequence, effective_catalog
+        )
 
     chain = _get_chain(structure, model_id, chain_id)
     report = ValidationReport()
@@ -910,7 +923,7 @@ def validate_structure(
             _check_cap_residue(report, residue, position, len(residues))
             polymeric.append(residue)
         else:
-            spec = _library_spec_for_pdb_name(name)
+            spec = _library_spec_for_pdb_name(name, effective_catalog)
             if spec is None:
                 marker = getattr(
                     residue, "_peptideconstructor_residue_spec", None

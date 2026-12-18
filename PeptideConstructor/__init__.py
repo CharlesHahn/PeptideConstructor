@@ -11,6 +11,7 @@ The package consists of the following Python modules:
 * validation
 * residue_spec
 * residue_library
+* residue_catalog
 
 Library constants (``PARENT_KEYS``, ``METHOD_KEYS``, ``PRODUCT_KEYS``,
 ``PARENT_RESIDUES``, ``MODIFICATION_METHODS``) are loaded lazily on first
@@ -43,6 +44,7 @@ from .residue_library import (
     resolve_key,
     spec_for_pdb_name,
 )
+from .residue_catalog import ResidueCatalog
 
 _LAZY_LIBRARY_ATTRS = (
     "PARENT_KEYS",
