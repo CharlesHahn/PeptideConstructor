@@ -962,16 +962,21 @@ def test_rotamers_with_library_and_standard_residues(catalog):
         mixed_standard, sequence=["V", MIXED_KEY]
     ).ok
 
-    with pytest.raises(ValueError) as excinfo:
+    mixed_rotated = build_peptide([MIXED_KEY], rotamers={0: [60.0]})
+    assert structure_signature(mixed_rotated) != structure_signature(
+        build_peptide([MIXED_KEY])
+    )
+    assert validate_structure(
+        mixed_rotated, sequence=[MIXED_KEY]
+    ).ok
+
+    with pytest.raises(ValueError, match="expected 1 rotamer angle"):
         build_peptide([MIXED_KEY], rotamers={0: values})
-    message = str(excinfo.value)
-    assert "does not support rotamers" in message
-    assert "Rotamers are only supported for standard amino acids" in message
 
     with pytest.raises(ValueError, match="does not support rotamers"):
         build_peptide(["A", MIXED_KEY], rotamers={0: values})
 
-    with pytest.raises(ValueError, match="Rotamers are only supported"):
+    with pytest.raises(ValueError, match="expected 1 rotamer angle"):
         append_residues(
             build_peptide("A"), [MIXED_KEY], rotamers={0: values}
         )

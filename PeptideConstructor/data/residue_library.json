@@ -18,7 +18,7 @@
       "CIR"
     ],
     "ccd_reference_usage": "CCD ideal coordinates were fetched in memory on 2026-12-18 and used to compute the embedded internal length/angle/dihedral constants for SEP, TPO, PTR, TYS, ALY, MLY, CSO, MHO and CIR, and as the geometric reference for the corrected LYS/TYR/TRP/LEU parent side-chain geometry recorded in Geometry.py (parent entries do not carry ccd_reference provenance). CCD-derived values for products are used only for the products/methods marked ccd_reference or noted as adapting a named CCD component; all other product/modification numeric parameters are explicit standard covalent geometry templates and are not claimed as CCD-extracted.",
-    "standard_geometry_note": "Heteroatom additions, C-H substitution directions, halogen/nitro geometries, and standard phosphate/sulfate/acetate/methyl/malonyl/benzyl templates not marked ccd_reference are explicit standard covalent geometry templates embedded in scripts/build_residue_library.py.",
+    "standard_geometry_note": "Heteroatom additions, C-H substitution directions, halogen/nitro geometries, and standard phosphate/sulfate/acetate/methyl/malonyl/benzyl templates not marked ccd_reference are explicit standard covalent geometry templates embedded in scripts/build_residue_library.py. Product-localized Asp/Glu O-linked carboxyl geometry, malonyl terminal-carboxyl rotation, template anchor angles/torsions, Met sulfonium geometry and the Tyr nitro twist are explicit template refinements documented in each product's provenance notes.",
     "pdb_name_scheme": "Novel L products sorted by product key receive Q + 2-character uppercase base36 index (Q00..Q5B, 192 products); novel D products receive R + 2-character uppercase base36 index (R00..R5B, 192 products). Alias products use standard PDB names ASP/GLU/SER and have equivalent_to set.",
     "generator": "scripts/build_residue_library.py",
     "generated_at": "2026-12-18"
@@ -2430,70 +2430,70 @@
       "description": "Methylation of side-chain O/N/S heteroatoms (adding -CH3).",
       "source": "mixed",
       "reference_ccd": "MLY",
-      "notes": "Lys NZ methyl internal geometry (length/angle/dihedral) taken from CCD MLY (N,N-dimethyl-L-lysine; one methyl group CH1 mapped to C1 of the monomethyl product). All other sites use explicit standard covalent geometry templates (not CCD-extracted)."
+      "notes": "Lys NZ methyl internal geometry (length/angle/dihedral) taken from CCD MLY (N,N-dimethyl-L-lysine; one methyl group CH1 mapped to C1 of the monomethyl product). All other sites use explicit standard covalent geometry templates (not CCD-extracted); Met SD sulfonium uses CG-SD-C1 104.0 deg and CB-CG-SD-C1 -39.9 deg (CE-SD-C1 106.36 deg); Asp OD2/Glu OE2 methyl esters use localized carboxyl geometry (C=O 1.23 A, C-O 1.35 A, planar 125/112 deg)."
     },
     "ethylation": {
       "key": "ethylation",
       "description": "Ethylation of side-chain O/N/S heteroatoms (adding -CH2CH3).",
       "source": "standard_geometry",
       "reference_ccd": null,
-      "notes": "Explicit standard covalent geometry templates; no CCD ideal-coordinate extraction."
+      "notes": "Explicit standard covalent geometry templates; no CCD ideal-coordinate extraction. Met SD sulfonium uses CG-SD-C1 104.0 deg and CB-CG-SD-C1 -39.9 deg (CE-SD-C1 106.36 deg); Asp OD2/Glu OE2 ethyl esters use localized carboxyl geometry (C=O 1.23 A, C-O 1.35 A, planar 125/112 deg)."
     },
     "formylation": {
       "key": "formylation",
       "description": "Formylation of side-chain O/N/S heteroatoms (adding -CHO).",
       "source": "standard_geometry",
       "reference_ccd": null,
-      "notes": "Explicit standard covalent geometry templates (X-C=O planar formyl group); no CCD extraction."
+      "notes": "Explicit standard covalent geometry templates (X-C=O planar formyl group); no CCD extraction. Tyr OH uses anchor torsion 90 deg with O1 at 180 deg; Asn/Gln imide anchor C-N-C angle 128 deg, Arg N-acylguanidine 130 deg and Lys NZ template 120 deg with O1 at 180 deg, avoiding close contacts while keeping planar carbonyls."
     },
     "acetylation": {
       "key": "acetylation",
       "description": "Acetylation of side-chain O/N/S heteroatoms (adding -COCH3).",
       "source": "mixed",
       "reference_ccd": "ALY",
-      "notes": "Lys NZ acetyl internal geometry taken from CCD ALY (N-acetyl-L-lysine; CH->C1, OH->O1, CH3->C2). Other sites use a standard acetyl template (planar carbonyl, O1/C2 at 0/180 deg) adapted to O/S/sp2-N anchors."
+      "notes": "Lys NZ acetyl internal geometry taken from CCD ALY (N-acetyl-L-lysine; CH->C1, OH->O1, CH3->C2). Other sites use a standard acetyl template (planar carbonyl, O1/C2 at 0/180 deg by default) adapted to O/S/sp2-N anchors; Tyr OH uses anchor torsion 90 deg with O1/C2 at 180/0 deg, and Asn/Gln imide / Arg N-acylguanidine anchors use widened C-N-C angles 128/130 deg with O1/C2 at 180/0 deg."
     },
     "carboxymethylation": {
       "key": "carboxymethylation",
       "description": "Carboxymethylation of side-chain O/N/S heteroatoms (adding -CH2COOH).",
       "source": "standard_geometry",
       "reference_ccd": null,
-      "notes": "Explicit standard covalent geometry templates; no CCD ideal-coordinate extraction. For Trp NE1 the C1-C2 torsion is 120 deg instead of 180 deg to avoid a close contact with the indole ring."
+      "notes": "Explicit standard covalent geometry templates; no CCD ideal-coordinate extraction. For Trp NE1 and His ND1 the C1-C2 torsion is 120 deg instead of 180 deg to avoid a close contact with the indole/imidazole ring."
     },
     "carbamoylation": {
       "key": "carbamoylation",
       "description": "Carbamoylation of side-chain O/N/S heteroatoms (adding -CONH2).",
       "source": "standard_geometry",
       "reference_ccd": null,
-      "notes": "Explicit standard covalent geometry templates (planar -C(=O)NH2). CCD KCX is N6-carboxylysine (carboxylate), not a carbamoyl residue, and was not used as a template."
+      "notes": "Explicit standard covalent geometry templates (planar -C(=O)NH2). CCD KCX is N6-carboxylysine (carboxylate), not a carbamoyl residue, and was not used as a template. Tyr OH uses anchor torsion 90 deg with O1 at 180 deg; Asn/Gln imide anchor C-N-C angle 128 deg, Arg N-acylguanidine 130 deg and Lys NZ template 120 deg with O1 at 180 deg, avoiding close contacts while keeping planar carbonyls."
     },
     "phosphorylation": {
       "key": "phosphorylation",
       "description": "Phosphorylation of side-chain O/N/S heteroatoms (adding -PO3H2).",
       "source": "mixed",
       "reference_ccd": "SEP",
-      "notes": "Ser/Thr/Tyr internal geometry extracted from CCD SEP/TPO/PTR ideal coordinates (reference_ccd lists SEP as representative; TPO/PTR used for Thr/Tyr). K/H/D/E/C sites use standard phosphate geometry (P-O 1.48/1.60 A, O-P-O 109.5 deg) with standard anchor bonds N-P 1.65, O-P 1.60, S-P 2.00 A; not individually CCD-extracted."
+      "notes": "Ser/Thr/Tyr internal geometry extracted from CCD SEP/TPO/PTR ideal coordinates (reference_ccd lists SEP as representative; TPO/PTR used for Thr/Tyr). K/H/D/E/C sites use standard phosphate geometry (P-O 1.48/1.60 A, O-P-O 109.5 deg) with standard anchor bonds N-P 1.65, O-P 1.60, S-P 2.00 A; not individually CCD-extracted. Asp OD2/Glu OE2 O-phosphorylation localizes the carboxyl group (C=O 1.23 A, C-O 1.35 A, planar 125/112 deg) while retaining the parent placement dihedrals."
     },
     "sulfation": {
       "key": "sulfation",
       "description": "Sulfation of side-chain O/N heteroatoms (adding -SO3H).",
       "source": "mixed",
       "reference_ccd": "TYS",
-      "notes": "Tyr O-sulfate internal geometry extracted from CCD TYS ideal coordinates. S/T/K/R/H/D/E sites use standard anchor-S bonds with TYS-derived relative O/S geometry; not individually CCD-extracted."
+      "notes": "Tyr O-sulfate internal geometry extracted from CCD TYS ideal coordinates. S/T/K/R/H/D/E sites use standard anchor-S bonds with TYS-derived relative O/S geometry; not individually CCD-extracted. Asp OD2/Glu OE2 O-sulfation localizes the carboxyl group (C=O 1.23 A, C-O 1.35 A, planar 125/112 deg) and uses a -90 deg anchor-S torsion (CB-CG-OD2-S1 / CG-CD-OE2-S1) to avoid O2...OD1/OE1 close contact while retaining the TYS-derived relative O/S geometry."
     },
     "malonylation": {
       "key": "malonylation",
       "description": "Malonylation of side-chain O/N/S heteroatoms (adding -COCH2COOH).",
       "source": "standard_geometry",
       "reference_ccd": null,
-      "notes": "Explicit standard covalent geometry templates; no CCD ideal-coordinate extraction."
+      "notes": "Explicit standard covalent geometry templates; no CCD ideal-coordinate extraction. The terminal carboxyl is rotated about C2-C3 so O2/O3 dihedrals relative to C1-C2-C3 are 90/-90 deg (instead of 0/180 deg), keeping the carboxyl planar and raising the minimum O1...O2/O3 distance to about 3.26 A; Tyr OH uses anchor torsion 90 deg with O1 at 180 deg, and Asn/Gln imide / Lys NZ anchors use angles 128/120 deg with O1 at 180 deg."
     },
     "benzylation": {
       "key": "benzylation",
       "description": "Benzylation of side-chain O/N/S heteroatoms (adding -CH2C6H5).",
       "source": "standard_geometry",
       "reference_ccd": null,
-      "notes": "Explicit standard covalent geometry templates; planar regular phenyl ring built with C-C 1.395 A and 120 deg angles; for Trp NE1 the C1-C2 torsion is 120 deg instead of 180 deg to avoid a close contact with the indole ring; no CCD ideal-coordinate extraction."
+      "notes": "Explicit standard covalent geometry templates; planar regular phenyl ring built with C-C 1.395 A and 120 deg angles; for Trp NE1 and His ND1 the C1-C2 torsion is 120 deg instead of 180 deg to avoid a close contact with the indole/imidazole ring; no CCD ideal-coordinate extraction."
     },
     "hydroxylation": {
       "key": "hydroxylation",
@@ -2535,7 +2535,7 @@
       "description": "Aromatic C-H nitration at Phe CE1, Tyr CE1, Trp CZ2, His CE1 (adding -NO2).",
       "source": "standard_geometry",
       "reference_ccd": null,
-      "notes": "Aromatic C-H substitution: N1 placed along the outward in-plane missing-H direction with C-N 1.47 A; planar nitro O1/O2 constructed in the ring plane with N-O 1.22 A and C-N-O 118 deg (O-N-O 124 deg). Standard geometry template, no CCD extraction."
+      "notes": "Aromatic C-H substitution: N1 placed along the outward in-plane missing-H direction with C-N 1.47 A; planar nitro O1/O2 constructed in the ring plane with N-O 1.22 A and C-N-O 118 deg (O-N-O 124 deg); for Tyr CE1 the locally planar nitro group is twisted 45 deg about CE1-N1 out of the phenyl plane to avoid the ortho-OH O1...OH close contact. Standard geometry template, no CCD extraction."
     },
     "deamidation": {
       "key": "deamidation",
@@ -2616,7 +2616,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted."
       }
     },
     "c:methylation": {
@@ -2668,7 +2668,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "D:methylation": {
@@ -2711,8 +2711,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.25,
-          "angle": 119.22,
+          "length": 1.23,
+          "angle": 125.0,
           "dihedral": -46.7
         },
         {
@@ -2723,8 +2723,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.25,
-          "angle": 118.218,
+          "length": 1.35,
+          "angle": 112.0,
           "dihedral": 133.3
         },
         {
@@ -2744,7 +2744,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted. Asp OD2 O-substitution localizes the product carboxyl group: CG-OD1 1.23 A (carbonyl), CG-OD2 1.35 A (ester/anhydride-like C-O single bond), CB-CG-OD1 125.0 deg and CB-CG-OD2 112.0 deg (planar O=C-O 123.0 deg); parent OD1/OD2 refs and dihedrals are retained, and atoms attached at OD2 are placed from the updated OD2 geometry."
       }
     },
     "d:methylation": {
@@ -2787,8 +2787,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.25,
-          "angle": 119.22,
+          "length": 1.23,
+          "angle": 125.0,
           "dihedral": 46.7
         },
         {
@@ -2799,8 +2799,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.25,
-          "angle": 118.218,
+          "length": 1.35,
+          "angle": 112.0,
           "dihedral": -133.3
         },
         {
@@ -2820,7 +2820,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted. Asp OD2 O-substitution localizes the product carboxyl group: CG-OD1 1.23 A (carbonyl), CG-OD2 1.35 A (ester/anhydride-like C-O single bond), CB-CG-OD1 125.0 deg and CB-CG-OD2 112.0 deg (planar O=C-O 123.0 deg); parent OD1/OD2 refs and dihedrals are retained, and atoms attached at OD2 are placed from the updated OD2 geometry. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "E:methylation": {
@@ -2875,8 +2875,8 @@
             "CG",
             "CD"
           ],
-          "length": 1.25,
-          "angle": 119.02,
+          "length": 1.23,
+          "angle": 125.0,
           "dihedral": -6.2
         },
         {
@@ -2887,8 +2887,8 @@
             "CG",
             "CD"
           ],
-          "length": 1.25,
-          "angle": 118.08,
+          "length": 1.35,
+          "angle": 112.0,
           "dihedral": 173.8
         },
         {
@@ -2908,7 +2908,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted. Glu OE2 O-substitution localizes the product carboxyl group: CD-OE1 1.23 A (carbonyl), CD-OE2 1.35 A (ester/anhydride-like C-O single bond), CG-CD-OE1 125.0 deg and CG-CD-OE2 112.0 deg (planar O=C-O 123.0 deg); parent OE1/OE2 refs and dihedrals are retained, and atoms attached at OE2 are placed from the updated OE2 geometry."
       }
     },
     "e:methylation": {
@@ -2963,8 +2963,8 @@
             "CG",
             "CD"
           ],
-          "length": 1.25,
-          "angle": 119.02,
+          "length": 1.23,
+          "angle": 125.0,
           "dihedral": 6.2
         },
         {
@@ -2975,8 +2975,8 @@
             "CG",
             "CD"
           ],
-          "length": 1.25,
-          "angle": 118.08,
+          "length": 1.35,
+          "angle": 112.0,
           "dihedral": -173.8
         },
         {
@@ -2996,7 +2996,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted. Glu OE2 O-substitution localizes the product carboxyl group: CD-OE1 1.23 A (carbonyl), CD-OE2 1.35 A (ester/anhydride-like C-O single bond), CG-CD-OE1 125.0 deg and CG-CD-OE2 112.0 deg (planar O=C-O 123.0 deg); parent OE1/OE2 refs and dihedrals are retained, and atoms attached at OE2 are placed from the updated OE2 geometry. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "H:methylation": {
@@ -3096,7 +3096,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted."
       }
     },
     "h:methylation": {
@@ -3196,7 +3196,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "K:methylation": {
@@ -3440,15 +3440,15 @@
             "SD"
           ],
           "length": 1.82,
-          "angle": 100.6,
-          "dihedral": -49.9
+          "angle": 104.0,
+          "dihedral": -39.9
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted. For Met SD sulfonium the C1 anchor uses CG-SD-C1 104.0 deg and CB-CG-SD-C1 -39.9 deg (instead of 100.6/-49.9 deg), giving CE-SD-C1 106.36 deg (C-S-C angles 100.61/104.0/106.36 deg)."
       }
     },
     "m:methylation": {
@@ -3516,15 +3516,15 @@
             "SD"
           ],
           "length": 1.82,
-          "angle": 100.6,
-          "dihedral": 49.9
+          "angle": 104.0,
+          "dihedral": 39.9
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted. For Met SD sulfonium the C1 anchor uses CG-SD-C1 104.0 deg and CB-CG-SD-C1 -39.9 deg (instead of 100.6/-49.9 deg), giving CE-SD-C1 106.36 deg (C-S-C angles 100.61/104.0/106.36 deg). D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "N:methylation": {
@@ -3600,7 +3600,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted."
       }
     },
     "n:methylation": {
@@ -3676,7 +3676,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "Q:methylation": {
@@ -3764,7 +3764,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted."
       }
     },
     "q:methylation": {
@@ -3852,7 +3852,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "R:methylation": {
@@ -3964,7 +3964,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted."
       }
     },
     "r:methylation": {
@@ -4076,7 +4076,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "S:methylation": {
@@ -4128,7 +4128,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted."
       }
     },
     "s:methylation": {
@@ -4180,7 +4180,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "T:methylation": {
@@ -4244,7 +4244,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted."
       }
     },
     "t:methylation": {
@@ -4308,7 +4308,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "W:methylation": {
@@ -4456,7 +4456,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted."
       }
     },
     "w:methylation": {
@@ -4604,7 +4604,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "Y:methylation": {
@@ -4728,7 +4728,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted."
       }
     },
     "y:methylation": {
@@ -4852,7 +4852,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg, or 120 deg from parent CE for Met SD); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard methyl attachment (O-C 1.43, N-C 1.46, S-C 1.82 A; heteroatom-appropriate angle; dihedral 180 deg by default); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "C:ethylation": {
@@ -5023,8 +5023,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.25,
-          "angle": 119.22,
+          "length": 1.23,
+          "angle": 125.0,
           "dihedral": -46.7
         },
         {
@@ -5035,8 +5035,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.25,
-          "angle": 118.218,
+          "length": 1.35,
+          "angle": 112.0,
           "dihedral": 133.3
         },
         {
@@ -5068,7 +5068,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard ethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, X-C1-C2 112 deg); not CCD-extracted."
+        "notes": "Standard ethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, X-C1-C2 112 deg); not CCD-extracted. Asp OD2 O-substitution localizes the product carboxyl group: CG-OD1 1.23 A (carbonyl), CG-OD2 1.35 A (ester/anhydride-like C-O single bond), CB-CG-OD1 125.0 deg and CB-CG-OD2 112.0 deg (planar O=C-O 123.0 deg); parent OD1/OD2 refs and dihedrals are retained, and atoms attached at OD2 are placed from the updated OD2 geometry."
       }
     },
     "d:ethylation": {
@@ -5111,8 +5111,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.25,
-          "angle": 119.22,
+          "length": 1.23,
+          "angle": 125.0,
           "dihedral": 46.7
         },
         {
@@ -5123,8 +5123,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.25,
-          "angle": 118.218,
+          "length": 1.35,
+          "angle": 112.0,
           "dihedral": -133.3
         },
         {
@@ -5156,7 +5156,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard ethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, X-C1-C2 112 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard ethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, X-C1-C2 112 deg); not CCD-extracted. Asp OD2 O-substitution localizes the product carboxyl group: CG-OD1 1.23 A (carbonyl), CG-OD2 1.35 A (ester/anhydride-like C-O single bond), CB-CG-OD1 125.0 deg and CB-CG-OD2 112.0 deg (planar O=C-O 123.0 deg); parent OD1/OD2 refs and dihedrals are retained, and atoms attached at OD2 are placed from the updated OD2 geometry. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "E:ethylation": {
@@ -5211,8 +5211,8 @@
             "CG",
             "CD"
           ],
-          "length": 1.25,
-          "angle": 119.02,
+          "length": 1.23,
+          "angle": 125.0,
           "dihedral": -6.2
         },
         {
@@ -5223,8 +5223,8 @@
             "CG",
             "CD"
           ],
-          "length": 1.25,
-          "angle": 118.08,
+          "length": 1.35,
+          "angle": 112.0,
           "dihedral": 173.8
         },
         {
@@ -5256,7 +5256,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard ethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, X-C1-C2 112 deg); not CCD-extracted."
+        "notes": "Standard ethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, X-C1-C2 112 deg); not CCD-extracted. Glu OE2 O-substitution localizes the product carboxyl group: CD-OE1 1.23 A (carbonyl), CD-OE2 1.35 A (ester/anhydride-like C-O single bond), CG-CD-OE1 125.0 deg and CG-CD-OE2 112.0 deg (planar O=C-O 123.0 deg); parent OE1/OE2 refs and dihedrals are retained, and atoms attached at OE2 are placed from the updated OE2 geometry."
       }
     },
     "e:ethylation": {
@@ -5311,8 +5311,8 @@
             "CG",
             "CD"
           ],
-          "length": 1.25,
-          "angle": 119.02,
+          "length": 1.23,
+          "angle": 125.0,
           "dihedral": 6.2
         },
         {
@@ -5323,8 +5323,8 @@
             "CG",
             "CD"
           ],
-          "length": 1.25,
-          "angle": 118.08,
+          "length": 1.35,
+          "angle": 112.0,
           "dihedral": -173.8
         },
         {
@@ -5356,7 +5356,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard ethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, X-C1-C2 112 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard ethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, X-C1-C2 112 deg); not CCD-extracted. Glu OE2 O-substitution localizes the product carboxyl group: CD-OE1 1.23 A (carbonyl), CD-OE2 1.35 A (ester/anhydride-like C-O single bond), CG-CD-OE1 125.0 deg and CG-CD-OE2 112.0 deg (planar O=C-O 123.0 deg); parent OE1/OE2 refs and dihedrals are retained, and atoms attached at OE2 are placed from the updated OE2 geometry. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "H:ethylation": {
@@ -5848,8 +5848,8 @@
             "SD"
           ],
           "length": 1.82,
-          "angle": 100.6,
-          "dihedral": -49.9
+          "angle": 104.0,
+          "dihedral": -39.9
         },
         {
           "name": "C2",
@@ -5868,7 +5868,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard ethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, X-C1-C2 112 deg); not CCD-extracted."
+        "notes": "Standard ethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, X-C1-C2 112 deg); not CCD-extracted. For Met SD sulfonium the C1 anchor uses CG-SD-C1 104.0 deg and CB-CG-SD-C1 -39.9 deg (instead of 100.6/-49.9 deg), giving CE-SD-C1 106.36 deg (C-S-C angles 100.61/104.0/106.36 deg)."
       }
     },
     "m:ethylation": {
@@ -5936,8 +5936,8 @@
             "SD"
           ],
           "length": 1.82,
-          "angle": 100.6,
-          "dihedral": 49.9
+          "angle": 104.0,
+          "dihedral": 39.9
         },
         {
           "name": "C2",
@@ -5956,7 +5956,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard ethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, X-C1-C2 112 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard ethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, X-C1-C2 112 deg); not CCD-extracted. For Met SD sulfonium the C1 anchor uses CG-SD-C1 104.0 deg and CB-CG-SD-C1 -39.9 deg (instead of 100.6/-49.9 deg), giving CE-SD-C1 106.36 deg (C-S-C angles 100.61/104.0/106.36 deg). D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "N:ethylation": {
@@ -7884,7 +7884,7 @@
             "NZ"
           ],
           "length": 1.35,
-          "angle": 112.0,
+          "angle": 120.0,
           "dihedral": -180.0
         },
         {
@@ -7897,14 +7897,14 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard formyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, planar X-C1-O1 120 deg); not CCD-extracted."
+        "notes": "Standard formyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, planar X-C1-O1 120 deg); not CCD-extracted. For Lys NZ template N-acyl products the anchor angle CE-NZ-C1 is 120.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding O1...CE close contact; K acetylation/methylation retain their ALY/MLY CCD-derived dihedrals."
       }
     },
     "k:formylation": {
@@ -7984,7 +7984,7 @@
             "NZ"
           ],
           "length": 1.35,
-          "angle": 112.0,
+          "angle": 120.0,
           "dihedral": -180.0
         },
         {
@@ -7997,14 +7997,14 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard formyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, planar X-C1-O1 120 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard formyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, planar X-C1-O1 120 deg); not CCD-extracted. For Lys NZ template N-acyl products the anchor angle CE-NZ-C1 is 120.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding O1...CE close contact; K acetylation/methylation retain their ALY/MLY CCD-derived dihedrals. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "N:formylation": {
@@ -8072,7 +8072,7 @@
             "ND2"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 128.0,
           "dihedral": -180.0
         },
         {
@@ -8085,14 +8085,14 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard formyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, planar X-C1-O1 120 deg); not CCD-extracted."
+        "notes": "Standard formyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, planar X-C1-O1 120 deg); not CCD-extracted. For N ND2 the imide anchor angle CG-ND2-C1 is widened to 128.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding OD1...O1 close contact."
       }
     },
     "n:formylation": {
@@ -8160,7 +8160,7 @@
             "ND2"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 128.0,
           "dihedral": -180.0
         },
         {
@@ -8173,14 +8173,14 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard formyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, planar X-C1-O1 120 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard formyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, planar X-C1-O1 120 deg); not CCD-extracted. For N ND2 the imide anchor angle CG-ND2-C1 is widened to 128.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding OD1...O1 close contact. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "Q:formylation": {
@@ -8260,7 +8260,7 @@
             "NE2"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 128.0,
           "dihedral": -180.0
         },
         {
@@ -8273,14 +8273,14 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard formyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, planar X-C1-O1 120 deg); not CCD-extracted."
+        "notes": "Standard formyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, planar X-C1-O1 120 deg); not CCD-extracted. For Q NE2 the imide anchor angle CD-NE2-C1 is widened to 128.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding OE1...O1 close contact."
       }
     },
     "q:formylation": {
@@ -8360,7 +8360,7 @@
             "NE2"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 128.0,
           "dihedral": -180.0
         },
         {
@@ -8373,14 +8373,14 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard formyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, planar X-C1-O1 120 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard formyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, planar X-C1-O1 120 deg); not CCD-extracted. For Q NE2 the imide anchor angle CD-NE2-C1 is widened to 128.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding OE1...O1 close contact. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "R:formylation": {
@@ -8484,7 +8484,7 @@
             "NH1"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 130.0,
           "dihedral": -180.0
         },
         {
@@ -8497,14 +8497,14 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard formyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, planar X-C1-O1 120 deg); not CCD-extracted."
+        "notes": "Standard formyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, planar X-C1-O1 120 deg); not CCD-extracted. For Arg NH1 the N-acylguanidine anchor angle CZ-NH1-C1 is widened to 130.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl and guanidinium planes while avoiding O1...NH2 close contact."
       }
     },
     "r:formylation": {
@@ -8608,7 +8608,7 @@
             "NH1"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 130.0,
           "dihedral": -180.0
         },
         {
@@ -8621,14 +8621,14 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard formyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, planar X-C1-O1 120 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard formyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, planar X-C1-O1 120 deg); not CCD-extracted. For Arg NH1 the N-acylguanidine anchor angle CZ-NH1-C1 is widened to 130.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl and guanidinium planes while avoiding O1...NH2 close contact. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "S:formylation": {
@@ -9345,7 +9345,7 @@
           ],
           "length": 1.35,
           "angle": 118.0,
-          "dihedral": -180.0
+          "dihedral": 90.0
         },
         {
           "name": "O1",
@@ -9357,14 +9357,14 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard formyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, planar X-C1-O1 120 deg); not CCD-extracted."
+        "notes": "Standard formyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, planar X-C1-O1 120 deg); not CCD-extracted. For Tyr OH the C1 anchor torsion CE1-CZ-OH-C1 is 90.0 deg (instead of 180.0 deg) to twist the ester out of the phenyl plane, and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, avoiding O1...CE2 and ortho ring contacts."
       }
     },
     "y:formylation": {
@@ -9481,7 +9481,7 @@
           ],
           "length": 1.35,
           "angle": 118.0,
-          "dihedral": -180.0
+          "dihedral": -90.0
         },
         {
           "name": "O1",
@@ -9493,14 +9493,14 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard formyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, planar X-C1-O1 120 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard formyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, planar X-C1-O1 120 deg); not CCD-extracted. For Tyr OH the C1 anchor torsion CE1-CZ-OH-C1 is 90.0 deg (instead of 180.0 deg) to twist the ester out of the phenyl plane, and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, avoiding O1...CE2 and ortho ring contacts. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "C:acetylation": {
@@ -9576,7 +9576,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard acetyl template adapted from CCD ALY carbonyl geometry",
-        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg) adapted to the parent site; not individually CCD-extracted."
+        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg by default) adapted to the parent site; not individually CCD-extracted."
       }
     },
     "c:acetylation": {
@@ -9652,7 +9652,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard acetyl template adapted from CCD ALY carbonyl geometry",
-        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg) adapted to the parent site; not individually CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg by default) adapted to the parent site; not individually CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "H:acetylation": {
@@ -9776,7 +9776,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard acetyl template adapted from CCD ALY carbonyl geometry",
-        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg) adapted to the parent site; not individually CCD-extracted."
+        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg by default) adapted to the parent site; not individually CCD-extracted."
       }
     },
     "h:acetylation": {
@@ -9900,7 +9900,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard acetyl template adapted from CCD ALY carbonyl geometry",
-        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg) adapted to the parent site; not individually CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg by default) adapted to the parent site; not individually CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "K:acetylation": {
@@ -10192,7 +10192,7 @@
             "ND2"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 128.0,
           "dihedral": -180.0
         },
         {
@@ -10205,7 +10205,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "C2",
@@ -10217,14 +10217,14 @@
           ],
           "length": 1.5,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard acetyl template adapted from CCD ALY carbonyl geometry",
-        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg) adapted to the parent site; not individually CCD-extracted."
+        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg by default) adapted to the parent site; not individually CCD-extracted. For N ND2 the imide anchor angle CG-ND2-C1 is widened to 128.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding OD1...O1 close contact."
       }
     },
     "n:acetylation": {
@@ -10292,7 +10292,7 @@
             "ND2"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 128.0,
           "dihedral": -180.0
         },
         {
@@ -10305,7 +10305,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "C2",
@@ -10317,14 +10317,14 @@
           ],
           "length": 1.5,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard acetyl template adapted from CCD ALY carbonyl geometry",
-        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg) adapted to the parent site; not individually CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg by default) adapted to the parent site; not individually CCD-extracted. For N ND2 the imide anchor angle CG-ND2-C1 is widened to 128.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding OD1...O1 close contact. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "Q:acetylation": {
@@ -10404,7 +10404,7 @@
             "NE2"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 128.0,
           "dihedral": -180.0
         },
         {
@@ -10417,7 +10417,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "C2",
@@ -10429,14 +10429,14 @@
           ],
           "length": 1.5,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard acetyl template adapted from CCD ALY carbonyl geometry",
-        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg) adapted to the parent site; not individually CCD-extracted."
+        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg by default) adapted to the parent site; not individually CCD-extracted. For Q NE2 the imide anchor angle CD-NE2-C1 is widened to 128.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding OE1...O1 close contact."
       }
     },
     "q:acetylation": {
@@ -10516,7 +10516,7 @@
             "NE2"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 128.0,
           "dihedral": -180.0
         },
         {
@@ -10529,7 +10529,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "C2",
@@ -10541,14 +10541,14 @@
           ],
           "length": 1.5,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard acetyl template adapted from CCD ALY carbonyl geometry",
-        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg) adapted to the parent site; not individually CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg by default) adapted to the parent site; not individually CCD-extracted. For Q NE2 the imide anchor angle CD-NE2-C1 is widened to 128.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding OE1...O1 close contact. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "R:acetylation": {
@@ -10652,7 +10652,7 @@
             "NH1"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 130.0,
           "dihedral": -180.0
         },
         {
@@ -10665,7 +10665,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "C2",
@@ -10677,14 +10677,14 @@
           ],
           "length": 1.5,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard acetyl template adapted from CCD ALY carbonyl geometry",
-        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg) adapted to the parent site; not individually CCD-extracted."
+        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg by default) adapted to the parent site; not individually CCD-extracted. For Arg NH1 the N-acylguanidine anchor angle CZ-NH1-C1 is widened to 130.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl and guanidinium planes while avoiding O1...NH2 close contact."
       }
     },
     "r:acetylation": {
@@ -10788,7 +10788,7 @@
             "NH1"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 130.0,
           "dihedral": -180.0
         },
         {
@@ -10801,7 +10801,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "C2",
@@ -10813,14 +10813,14 @@
           ],
           "length": 1.5,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard acetyl template adapted from CCD ALY carbonyl geometry",
-        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg) adapted to the parent site; not individually CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg by default) adapted to the parent site; not individually CCD-extracted. For Arg NH1 the N-acylguanidine anchor angle CZ-NH1-C1 is widened to 130.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl and guanidinium planes while avoiding O1...NH2 close contact. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "S:acetylation": {
@@ -10896,7 +10896,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard acetyl template adapted from CCD ALY carbonyl geometry",
-        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg) adapted to the parent site; not individually CCD-extracted."
+        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg by default) adapted to the parent site; not individually CCD-extracted."
       }
     },
     "s:acetylation": {
@@ -10972,7 +10972,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard acetyl template adapted from CCD ALY carbonyl geometry",
-        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg) adapted to the parent site; not individually CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg by default) adapted to the parent site; not individually CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "T:acetylation": {
@@ -11060,7 +11060,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard acetyl template adapted from CCD ALY carbonyl geometry",
-        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg) adapted to the parent site; not individually CCD-extracted."
+        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg by default) adapted to the parent site; not individually CCD-extracted."
       }
     },
     "t:acetylation": {
@@ -11148,7 +11148,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard acetyl template adapted from CCD ALY carbonyl geometry",
-        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg) adapted to the parent site; not individually CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg by default) adapted to the parent site; not individually CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "W:acetylation": {
@@ -11320,7 +11320,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard acetyl template adapted from CCD ALY carbonyl geometry",
-        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg) adapted to the parent site; not individually CCD-extracted."
+        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg by default) adapted to the parent site; not individually CCD-extracted."
       }
     },
     "w:acetylation": {
@@ -11492,7 +11492,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard acetyl template adapted from CCD ALY carbonyl geometry",
-        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg) adapted to the parent site; not individually CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg by default) adapted to the parent site; not individually CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "Y:acetylation": {
@@ -11609,7 +11609,7 @@
           ],
           "length": 1.35,
           "angle": 118.0,
-          "dihedral": -180.0
+          "dihedral": 90.0
         },
         {
           "name": "O1",
@@ -11621,7 +11621,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "C2",
@@ -11633,14 +11633,14 @@
           ],
           "length": 1.5,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard acetyl template adapted from CCD ALY carbonyl geometry",
-        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg) adapted to the parent site; not individually CCD-extracted."
+        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg by default) adapted to the parent site; not individually CCD-extracted. For Tyr OH the C1 anchor torsion CE1-CZ-OH-C1 is 90.0 deg (instead of 180.0 deg) to twist the ester out of the phenyl plane, and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, avoiding O1...CE2 and ortho ring contacts."
       }
     },
     "y:acetylation": {
@@ -11757,7 +11757,7 @@
           ],
           "length": 1.35,
           "angle": 118.0,
-          "dihedral": -180.0
+          "dihedral": -90.0
         },
         {
           "name": "O1",
@@ -11769,7 +11769,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "C2",
@@ -11781,14 +11781,14 @@
           ],
           "length": 1.5,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard acetyl template adapted from CCD ALY carbonyl geometry",
-        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg) adapted to the parent site; not individually CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard acetyl geometry (X-C1 1.35/1.80 A, C1=O1 1.22 A, C1-C2 1.50 A; planar O1/C2 at dihedrals 0/180 deg by default) adapted to the parent site; not individually CCD-extracted. For Tyr OH the C1 anchor torsion CE1-CZ-OH-C1 is 90.0 deg (instead of 180.0 deg) to twist the ester out of the phenyl plane, and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, avoiding O1...CE2 and ortho ring contacts. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "C:carboxymethylation": {
@@ -12069,7 +12069,7 @@
           ],
           "length": 1.52,
           "angle": 112.0,
-          "dihedral": -180.0
+          "dihedral": 120.0
         },
         {
           "name": "O1",
@@ -12100,7 +12100,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carboxymethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, C2-O1/O2 1.25 A, planar carboxyl); not CCD-extracted."
+        "notes": "Standard carboxymethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, C2-O1/O2 1.25 A, planar carboxyl); not CCD-extracted. For His ND1 the C1-C2 torsion is 120.0 deg (instead of 180.0 deg) to avoid a close contact with the imidazole ring."
       }
     },
     "h:carboxymethylation": {
@@ -12205,7 +12205,7 @@
           ],
           "length": 1.52,
           "angle": 112.0,
-          "dihedral": -180.0
+          "dihedral": -120.0
         },
         {
           "name": "O1",
@@ -12236,7 +12236,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carboxymethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, C2-O1/O2 1.25 A, planar carboxyl); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard carboxymethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, C2-O1/O2 1.25 A, planar carboxyl); not CCD-extracted. For His ND1 the C1-C2 torsion is 120.0 deg (instead of 180.0 deg) to avoid a close contact with the imidazole ring. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "K:carboxymethylation": {
@@ -13812,7 +13812,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carboxymethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, C2-O1/O2 1.25 A, planar carboxyl); not CCD-extracted. For Trp NE1, the C1-C2 torsion is 120 deg (instead of 180 deg) to avoid a close contact with the indole ring."
+        "notes": "Standard carboxymethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, C2-O1/O2 1.25 A, planar carboxyl); not CCD-extracted. For Trp NE1 the C1-C2 torsion is 120.0 deg (instead of 180.0 deg) to avoid a close contact with the indole ring."
       }
     },
     "w:carboxymethylation": {
@@ -13996,7 +13996,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carboxymethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, C2-O1/O2 1.25 A, planar carboxyl); not CCD-extracted. For Trp NE1, the C1-C2 torsion is 120 deg (instead of 180 deg) to avoid a close contact with the indole ring. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard carboxymethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, C2-O1/O2 1.25 A, planar carboxyl); not CCD-extracted. For Trp NE1 the C1-C2 torsion is 120.0 deg (instead of 180.0 deg) to avoid a close contact with the indole ring. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "Y:carboxymethylation": {
@@ -14392,7 +14392,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg); not CCD-extracted."
+        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg by default); not CCD-extracted."
       }
     },
     "c:carbamoylation": {
@@ -14468,7 +14468,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg by default); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "H:carbamoylation": {
@@ -14592,7 +14592,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg); not CCD-extracted."
+        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg by default); not CCD-extracted."
       }
     },
     "h:carbamoylation": {
@@ -14716,7 +14716,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg by default); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "K:carbamoylation": {
@@ -14796,7 +14796,7 @@
             "NZ"
           ],
           "length": 1.35,
-          "angle": 112.0,
+          "angle": 120.0,
           "dihedral": -180.0
         },
         {
@@ -14809,7 +14809,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "N1",
@@ -14821,14 +14821,14 @@
           ],
           "length": 1.33,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg); not CCD-extracted."
+        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg by default); not CCD-extracted. For Lys NZ template N-acyl products the anchor angle CE-NZ-C1 is 120.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding O1...CE close contact; K acetylation/methylation retain their ALY/MLY CCD-derived dihedrals."
       }
     },
     "k:carbamoylation": {
@@ -14908,7 +14908,7 @@
             "NZ"
           ],
           "length": 1.35,
-          "angle": 112.0,
+          "angle": 120.0,
           "dihedral": -180.0
         },
         {
@@ -14921,7 +14921,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "N1",
@@ -14933,14 +14933,14 @@
           ],
           "length": 1.33,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg by default); not CCD-extracted. For Lys NZ template N-acyl products the anchor angle CE-NZ-C1 is 120.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding O1...CE close contact; K acetylation/methylation retain their ALY/MLY CCD-derived dihedrals. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "N:carbamoylation": {
@@ -15008,7 +15008,7 @@
             "ND2"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 128.0,
           "dihedral": -180.0
         },
         {
@@ -15021,7 +15021,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "N1",
@@ -15033,14 +15033,14 @@
           ],
           "length": 1.33,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg); not CCD-extracted."
+        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg by default); not CCD-extracted. For N ND2 the imide anchor angle CG-ND2-C1 is widened to 128.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding OD1...O1 close contact."
       }
     },
     "n:carbamoylation": {
@@ -15108,7 +15108,7 @@
             "ND2"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 128.0,
           "dihedral": -180.0
         },
         {
@@ -15121,7 +15121,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "N1",
@@ -15133,14 +15133,14 @@
           ],
           "length": 1.33,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg by default); not CCD-extracted. For N ND2 the imide anchor angle CG-ND2-C1 is widened to 128.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding OD1...O1 close contact. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "Q:carbamoylation": {
@@ -15220,7 +15220,7 @@
             "NE2"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 128.0,
           "dihedral": -180.0
         },
         {
@@ -15233,7 +15233,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "N1",
@@ -15245,14 +15245,14 @@
           ],
           "length": 1.33,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg); not CCD-extracted."
+        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg by default); not CCD-extracted. For Q NE2 the imide anchor angle CD-NE2-C1 is widened to 128.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding OE1...O1 close contact."
       }
     },
     "q:carbamoylation": {
@@ -15332,7 +15332,7 @@
             "NE2"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 128.0,
           "dihedral": -180.0
         },
         {
@@ -15345,7 +15345,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "N1",
@@ -15357,14 +15357,14 @@
           ],
           "length": 1.33,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg by default); not CCD-extracted. For Q NE2 the imide anchor angle CD-NE2-C1 is widened to 128.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding OE1...O1 close contact. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "R:carbamoylation": {
@@ -15468,7 +15468,7 @@
             "NH1"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 130.0,
           "dihedral": -180.0
         },
         {
@@ -15481,7 +15481,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "N1",
@@ -15493,14 +15493,14 @@
           ],
           "length": 1.33,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg); not CCD-extracted."
+        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg by default); not CCD-extracted. For Arg NH1 the N-acylguanidine anchor angle CZ-NH1-C1 is widened to 130.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl and guanidinium planes while avoiding O1...NH2 close contact."
       }
     },
     "r:carbamoylation": {
@@ -15604,7 +15604,7 @@
             "NH1"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 130.0,
           "dihedral": -180.0
         },
         {
@@ -15617,7 +15617,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "N1",
@@ -15629,14 +15629,14 @@
           ],
           "length": 1.33,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg by default); not CCD-extracted. For Arg NH1 the N-acylguanidine anchor angle CZ-NH1-C1 is widened to 130.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl and guanidinium planes while avoiding O1...NH2 close contact. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "S:carbamoylation": {
@@ -15712,7 +15712,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg); not CCD-extracted."
+        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg by default); not CCD-extracted."
       }
     },
     "s:carbamoylation": {
@@ -15788,7 +15788,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg by default); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "T:carbamoylation": {
@@ -15876,7 +15876,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg); not CCD-extracted."
+        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg by default); not CCD-extracted."
       }
     },
     "t:carbamoylation": {
@@ -15964,7 +15964,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg by default); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "W:carbamoylation": {
@@ -16136,7 +16136,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg); not CCD-extracted."
+        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg by default); not CCD-extracted."
       }
     },
     "w:carbamoylation": {
@@ -16308,7 +16308,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg by default); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "Y:carbamoylation": {
@@ -16425,7 +16425,7 @@
           ],
           "length": 1.35,
           "angle": 118.0,
-          "dihedral": -180.0
+          "dihedral": 90.0
         },
         {
           "name": "O1",
@@ -16437,7 +16437,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "N1",
@@ -16449,14 +16449,14 @@
           ],
           "length": 1.33,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg); not CCD-extracted."
+        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg by default); not CCD-extracted. For Tyr OH the C1 anchor torsion CE1-CZ-OH-C1 is 90.0 deg (instead of 180.0 deg) to twist the ester out of the phenyl plane, and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, avoiding O1...CE2 and ortho ring contacts."
       }
     },
     "y:carbamoylation": {
@@ -16573,7 +16573,7 @@
           ],
           "length": 1.35,
           "angle": 118.0,
-          "dihedral": -180.0
+          "dihedral": -90.0
         },
         {
           "name": "O1",
@@ -16585,7 +16585,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "N1",
@@ -16597,14 +16597,14 @@
           ],
           "length": 1.33,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard carbamoyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-N1 1.33 A; planar O1/N1 at 0/180 deg by default); not CCD-extracted. For Tyr OH the C1 anchor torsion CE1-CZ-OH-C1 is 90.0 deg (instead of 180.0 deg) to twist the ester out of the phenyl plane, and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, avoiding O1...CE2 and ortho ring contacts. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "C:phosphorylation": {
@@ -16823,8 +16823,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.25,
-          "angle": 119.22,
+          "length": 1.23,
+          "angle": 125.0,
           "dihedral": -46.7
         },
         {
@@ -16835,8 +16835,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.25,
-          "angle": 118.218,
+          "length": 1.35,
+          "angle": 112.0,
           "dihedral": 133.3
         },
         {
@@ -16892,7 +16892,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard phosphate template adapted from CCD SEP/TPO/PTR P-O geometry",
-        "notes": "Standard phosphate geometry (P-O 1.48/1.60 A, anchor-P-O 109.5 deg, O-P-O 109.5 deg) anchored to the parent site with standard anchor bond/angle; not individually CCD-extracted."
+        "notes": "Standard phosphate geometry (P-O 1.48/1.60 A, anchor-P-O 109.5 deg, O-P-O 109.5 deg) anchored to the parent site with standard anchor bond/angle; not individually CCD-extracted. Asp OD2 O-substitution localizes the product carboxyl group: CG-OD1 1.23 A (carbonyl), CG-OD2 1.35 A (ester/anhydride-like C-O single bond), CB-CG-OD1 125.0 deg and CB-CG-OD2 112.0 deg (planar O=C-O 123.0 deg); parent OD1/OD2 refs and dihedrals are retained, and atoms attached at OD2 are placed from the updated OD2 geometry."
       }
     },
     "d:phosphorylation": {
@@ -16935,8 +16935,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.25,
-          "angle": 119.22,
+          "length": 1.23,
+          "angle": 125.0,
           "dihedral": 46.7
         },
         {
@@ -16947,8 +16947,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.25,
-          "angle": 118.218,
+          "length": 1.35,
+          "angle": 112.0,
           "dihedral": -133.3
         },
         {
@@ -17004,7 +17004,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard phosphate template adapted from CCD SEP/TPO/PTR P-O geometry",
-        "notes": "Standard phosphate geometry (P-O 1.48/1.60 A, anchor-P-O 109.5 deg, O-P-O 109.5 deg) anchored to the parent site with standard anchor bond/angle; not individually CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard phosphate geometry (P-O 1.48/1.60 A, anchor-P-O 109.5 deg, O-P-O 109.5 deg) anchored to the parent site with standard anchor bond/angle; not individually CCD-extracted. Asp OD2 O-substitution localizes the product carboxyl group: CG-OD1 1.23 A (carbonyl), CG-OD2 1.35 A (ester/anhydride-like C-O single bond), CB-CG-OD1 125.0 deg and CB-CG-OD2 112.0 deg (planar O=C-O 123.0 deg); parent OD1/OD2 refs and dihedrals are retained, and atoms attached at OD2 are placed from the updated OD2 geometry. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "E:phosphorylation": {
@@ -17059,8 +17059,8 @@
             "CG",
             "CD"
           ],
-          "length": 1.25,
-          "angle": 119.02,
+          "length": 1.23,
+          "angle": 125.0,
           "dihedral": -6.2
         },
         {
@@ -17071,8 +17071,8 @@
             "CG",
             "CD"
           ],
-          "length": 1.25,
-          "angle": 118.08,
+          "length": 1.35,
+          "angle": 112.0,
           "dihedral": 173.8
         },
         {
@@ -17128,7 +17128,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard phosphate template adapted from CCD SEP/TPO/PTR P-O geometry",
-        "notes": "Standard phosphate geometry (P-O 1.48/1.60 A, anchor-P-O 109.5 deg, O-P-O 109.5 deg) anchored to the parent site with standard anchor bond/angle; not individually CCD-extracted."
+        "notes": "Standard phosphate geometry (P-O 1.48/1.60 A, anchor-P-O 109.5 deg, O-P-O 109.5 deg) anchored to the parent site with standard anchor bond/angle; not individually CCD-extracted. Glu OE2 O-substitution localizes the product carboxyl group: CD-OE1 1.23 A (carbonyl), CD-OE2 1.35 A (ester/anhydride-like C-O single bond), CG-CD-OE1 125.0 deg and CG-CD-OE2 112.0 deg (planar O=C-O 123.0 deg); parent OE1/OE2 refs and dihedrals are retained, and atoms attached at OE2 are placed from the updated OE2 geometry."
       }
     },
     "e:phosphorylation": {
@@ -17183,8 +17183,8 @@
             "CG",
             "CD"
           ],
-          "length": 1.25,
-          "angle": 119.02,
+          "length": 1.23,
+          "angle": 125.0,
           "dihedral": 6.2
         },
         {
@@ -17195,8 +17195,8 @@
             "CG",
             "CD"
           ],
-          "length": 1.25,
-          "angle": 118.08,
+          "length": 1.35,
+          "angle": 112.0,
           "dihedral": -173.8
         },
         {
@@ -17252,7 +17252,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard phosphate template adapted from CCD SEP/TPO/PTR P-O geometry",
-        "notes": "Standard phosphate geometry (P-O 1.48/1.60 A, anchor-P-O 109.5 deg, O-P-O 109.5 deg) anchored to the parent site with standard anchor bond/angle; not individually CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard phosphate geometry (P-O 1.48/1.60 A, anchor-P-O 109.5 deg, O-P-O 109.5 deg) anchored to the parent site with standard anchor bond/angle; not individually CCD-extracted. Glu OE2 O-substitution localizes the product carboxyl group: CD-OE1 1.23 A (carbonyl), CD-OE2 1.35 A (ester/anhydride-like C-O single bond), CG-CD-OE1 125.0 deg and CG-CD-OE2 112.0 deg (planar O=C-O 123.0 deg); parent OE1/OE2 refs and dihedrals are retained, and atoms attached at OE2 are placed from the updated OE2 geometry. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "H:phosphorylation": {
@@ -18511,8 +18511,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.25,
-          "angle": 119.22,
+          "length": 1.23,
+          "angle": 125.0,
           "dihedral": -46.7
         },
         {
@@ -18523,8 +18523,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.25,
-          "angle": 118.218,
+          "length": 1.35,
+          "angle": 112.0,
           "dihedral": 133.3
         },
         {
@@ -18537,7 +18537,7 @@
           ],
           "length": 1.58,
           "angle": 117.0,
-          "dihedral": -180.0
+          "dihedral": -90.0
         },
         {
           "name": "O1",
@@ -18580,7 +18580,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard sulfate template adapted from CCD TYS S-O geometry",
-        "notes": "TYS-derived relative O/S geometry (S-O 1.421/1.421/1.522 A; anchor-S-O 106.4/106.4/107.2 deg; dihedrals -171.465/-38.482/75.042 deg) applied to standard anchor-S bond; anchor bond/angle not individually CCD-extracted."
+        "notes": "TYS-derived relative O/S geometry (S-O 1.421/1.421/1.522 A; anchor-S-O 106.4/106.4/107.2 deg; dihedrals -171.465/-38.482/75.042 deg) applied to standard anchor-S bond; anchor bond/angle not individually CCD-extracted. Asp OD2 O-substitution localizes the product carboxyl group: CG-OD1 1.23 A (carbonyl), CG-OD2 1.35 A (ester/anhydride-like C-O single bond), CB-CG-OD1 125.0 deg and CB-CG-OD2 112.0 deg (planar O=C-O 123.0 deg); parent OD1/OD2 refs and dihedrals are retained, and atoms attached at OD2 are placed from the updated OD2 geometry. S1 anchor torsion CB-CG-OD2-S1 is -90.0 deg (instead of 180.0 deg) to avoid O2...OD1 close contact; TYS-derived relative O/S geometry is retained."
       }
     },
     "d:sulfation": {
@@ -18623,8 +18623,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.25,
-          "angle": 119.22,
+          "length": 1.23,
+          "angle": 125.0,
           "dihedral": 46.7
         },
         {
@@ -18635,8 +18635,8 @@
             "CB",
             "CG"
           ],
-          "length": 1.25,
-          "angle": 118.218,
+          "length": 1.35,
+          "angle": 112.0,
           "dihedral": -133.3
         },
         {
@@ -18649,7 +18649,7 @@
           ],
           "length": 1.58,
           "angle": 117.0,
-          "dihedral": -180.0
+          "dihedral": 90.0
         },
         {
           "name": "O1",
@@ -18692,7 +18692,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard sulfate template adapted from CCD TYS S-O geometry",
-        "notes": "TYS-derived relative O/S geometry (S-O 1.421/1.421/1.522 A; anchor-S-O 106.4/106.4/107.2 deg; dihedrals -171.465/-38.482/75.042 deg) applied to standard anchor-S bond; anchor bond/angle not individually CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "TYS-derived relative O/S geometry (S-O 1.421/1.421/1.522 A; anchor-S-O 106.4/106.4/107.2 deg; dihedrals -171.465/-38.482/75.042 deg) applied to standard anchor-S bond; anchor bond/angle not individually CCD-extracted. Asp OD2 O-substitution localizes the product carboxyl group: CG-OD1 1.23 A (carbonyl), CG-OD2 1.35 A (ester/anhydride-like C-O single bond), CB-CG-OD1 125.0 deg and CB-CG-OD2 112.0 deg (planar O=C-O 123.0 deg); parent OD1/OD2 refs and dihedrals are retained, and atoms attached at OD2 are placed from the updated OD2 geometry. S1 anchor torsion CB-CG-OD2-S1 is -90.0 deg (instead of 180.0 deg) to avoid O2...OD1 close contact; TYS-derived relative O/S geometry is retained. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "E:sulfation": {
@@ -18747,8 +18747,8 @@
             "CG",
             "CD"
           ],
-          "length": 1.25,
-          "angle": 119.02,
+          "length": 1.23,
+          "angle": 125.0,
           "dihedral": -6.2
         },
         {
@@ -18759,8 +18759,8 @@
             "CG",
             "CD"
           ],
-          "length": 1.25,
-          "angle": 118.08,
+          "length": 1.35,
+          "angle": 112.0,
           "dihedral": 173.8
         },
         {
@@ -18773,7 +18773,7 @@
           ],
           "length": 1.58,
           "angle": 117.0,
-          "dihedral": -180.0
+          "dihedral": -90.0
         },
         {
           "name": "O1",
@@ -18816,7 +18816,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard sulfate template adapted from CCD TYS S-O geometry",
-        "notes": "TYS-derived relative O/S geometry (S-O 1.421/1.421/1.522 A; anchor-S-O 106.4/106.4/107.2 deg; dihedrals -171.465/-38.482/75.042 deg) applied to standard anchor-S bond; anchor bond/angle not individually CCD-extracted."
+        "notes": "TYS-derived relative O/S geometry (S-O 1.421/1.421/1.522 A; anchor-S-O 106.4/106.4/107.2 deg; dihedrals -171.465/-38.482/75.042 deg) applied to standard anchor-S bond; anchor bond/angle not individually CCD-extracted. Glu OE2 O-substitution localizes the product carboxyl group: CD-OE1 1.23 A (carbonyl), CD-OE2 1.35 A (ester/anhydride-like C-O single bond), CG-CD-OE1 125.0 deg and CG-CD-OE2 112.0 deg (planar O=C-O 123.0 deg); parent OE1/OE2 refs and dihedrals are retained, and atoms attached at OE2 are placed from the updated OE2 geometry. S1 anchor torsion CG-CD-OE2-S1 is -90.0 deg (instead of 180.0 deg) to avoid O2...OE1 close contact; TYS-derived relative O/S geometry is retained."
       }
     },
     "e:sulfation": {
@@ -18871,8 +18871,8 @@
             "CG",
             "CD"
           ],
-          "length": 1.25,
-          "angle": 119.02,
+          "length": 1.23,
+          "angle": 125.0,
           "dihedral": 6.2
         },
         {
@@ -18883,8 +18883,8 @@
             "CG",
             "CD"
           ],
-          "length": 1.25,
-          "angle": 118.08,
+          "length": 1.35,
+          "angle": 112.0,
           "dihedral": -173.8
         },
         {
@@ -18897,7 +18897,7 @@
           ],
           "length": 1.58,
           "angle": 117.0,
-          "dihedral": -180.0
+          "dihedral": 90.0
         },
         {
           "name": "O1",
@@ -18940,7 +18940,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard sulfate template adapted from CCD TYS S-O geometry",
-        "notes": "TYS-derived relative O/S geometry (S-O 1.421/1.421/1.522 A; anchor-S-O 106.4/106.4/107.2 deg; dihedrals -171.465/-38.482/75.042 deg) applied to standard anchor-S bond; anchor bond/angle not individually CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "TYS-derived relative O/S geometry (S-O 1.421/1.421/1.522 A; anchor-S-O 106.4/106.4/107.2 deg; dihedrals -171.465/-38.482/75.042 deg) applied to standard anchor-S bond; anchor bond/angle not individually CCD-extracted. Glu OE2 O-substitution localizes the product carboxyl group: CD-OE1 1.23 A (carbonyl), CD-OE2 1.35 A (ester/anhydride-like C-O single bond), CG-CD-OE1 125.0 deg and CG-CD-OE2 112.0 deg (planar O=C-O 123.0 deg); parent OE1/OE2 refs and dihedrals are retained, and atoms attached at OE2 are placed from the updated OE2 geometry. S1 anchor torsion CG-CD-OE2-S1 is -90.0 deg (instead of 180.0 deg) to avoid O2...OE1 close contact; TYS-derived relative O/S geometry is retained. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "H:sulfation": {
@@ -20545,7 +20545,7 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": 90.0
         },
         {
           "name": "O3",
@@ -20557,14 +20557,14 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": -90.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); not CCD-extracted."
+        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); the terminal carboxyl is rotated about C2-C3 so O2/O3 dihedrals relative to C1-C2-C3 are 90.0/-90.0 deg (instead of 0.0/180.0 deg), keeping the carboxyl planar and raising the minimum O1...O2/O3 distance to about 3.26 A; not CCD-extracted."
       }
     },
     "c:malonylation": {
@@ -20657,7 +20657,7 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -90.0
         },
         {
           "name": "O3",
@@ -20669,14 +20669,14 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 90.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); the terminal carboxyl is rotated about C2-C3 so O2/O3 dihedrals relative to C1-C2-C3 are 90.0/-90.0 deg (instead of 0.0/180.0 deg), keeping the carboxyl planar and raising the minimum O1...O2/O3 distance to about 3.26 A; not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "H:malonylation": {
@@ -20817,7 +20817,7 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": 90.0
         },
         {
           "name": "O3",
@@ -20829,14 +20829,14 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": -90.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); not CCD-extracted."
+        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); the terminal carboxyl is rotated about C2-C3 so O2/O3 dihedrals relative to C1-C2-C3 are 90.0/-90.0 deg (instead of 0.0/180.0 deg), keeping the carboxyl planar and raising the minimum O1...O2/O3 distance to about 3.26 A; not CCD-extracted."
       }
     },
     "h:malonylation": {
@@ -20977,7 +20977,7 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -90.0
         },
         {
           "name": "O3",
@@ -20989,14 +20989,14 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 90.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); the terminal carboxyl is rotated about C2-C3 so O2/O3 dihedrals relative to C1-C2-C3 are 90.0/-90.0 deg (instead of 0.0/180.0 deg), keeping the carboxyl planar and raising the minimum O1...O2/O3 distance to about 3.26 A; not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "K:malonylation": {
@@ -21076,7 +21076,7 @@
             "NZ"
           ],
           "length": 1.35,
-          "angle": 112.0,
+          "angle": 120.0,
           "dihedral": -180.0
         },
         {
@@ -21089,7 +21089,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "C2",
@@ -21101,7 +21101,7 @@
           ],
           "length": 1.52,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         },
         {
           "name": "C3",
@@ -21125,7 +21125,7 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": 90.0
         },
         {
           "name": "O3",
@@ -21137,14 +21137,14 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": -90.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); not CCD-extracted."
+        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); the terminal carboxyl is rotated about C2-C3 so O2/O3 dihedrals relative to C1-C2-C3 are 90.0/-90.0 deg (instead of 0.0/180.0 deg), keeping the carboxyl planar and raising the minimum O1...O2/O3 distance to about 3.26 A; not CCD-extracted. For Lys NZ template N-acyl products the anchor angle CE-NZ-C1 is 120.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding O1...CE close contact; K acetylation/methylation retain their ALY/MLY CCD-derived dihedrals."
       }
     },
     "k:malonylation": {
@@ -21224,7 +21224,7 @@
             "NZ"
           ],
           "length": 1.35,
-          "angle": 112.0,
+          "angle": 120.0,
           "dihedral": -180.0
         },
         {
@@ -21237,7 +21237,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "C2",
@@ -21249,7 +21249,7 @@
           ],
           "length": 1.52,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         },
         {
           "name": "C3",
@@ -21273,7 +21273,7 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -90.0
         },
         {
           "name": "O3",
@@ -21285,14 +21285,14 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 90.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); the terminal carboxyl is rotated about C2-C3 so O2/O3 dihedrals relative to C1-C2-C3 are 90.0/-90.0 deg (instead of 0.0/180.0 deg), keeping the carboxyl planar and raising the minimum O1...O2/O3 distance to about 3.26 A; not CCD-extracted. For Lys NZ template N-acyl products the anchor angle CE-NZ-C1 is 120.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding O1...CE close contact; K acetylation/methylation retain their ALY/MLY CCD-derived dihedrals. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "N:malonylation": {
@@ -21360,7 +21360,7 @@
             "ND2"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 128.0,
           "dihedral": -180.0
         },
         {
@@ -21373,7 +21373,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "C2",
@@ -21385,7 +21385,7 @@
           ],
           "length": 1.52,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         },
         {
           "name": "C3",
@@ -21409,7 +21409,7 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": 90.0
         },
         {
           "name": "O3",
@@ -21421,14 +21421,14 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": -90.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); not CCD-extracted."
+        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); the terminal carboxyl is rotated about C2-C3 so O2/O3 dihedrals relative to C1-C2-C3 are 90.0/-90.0 deg (instead of 0.0/180.0 deg), keeping the carboxyl planar and raising the minimum O1...O2/O3 distance to about 3.26 A; not CCD-extracted. For N ND2 the imide anchor angle CG-ND2-C1 is widened to 128.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding OD1...O1 close contact."
       }
     },
     "n:malonylation": {
@@ -21496,7 +21496,7 @@
             "ND2"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 128.0,
           "dihedral": -180.0
         },
         {
@@ -21509,7 +21509,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "C2",
@@ -21521,7 +21521,7 @@
           ],
           "length": 1.52,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         },
         {
           "name": "C3",
@@ -21545,7 +21545,7 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -90.0
         },
         {
           "name": "O3",
@@ -21557,14 +21557,14 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 90.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); the terminal carboxyl is rotated about C2-C3 so O2/O3 dihedrals relative to C1-C2-C3 are 90.0/-90.0 deg (instead of 0.0/180.0 deg), keeping the carboxyl planar and raising the minimum O1...O2/O3 distance to about 3.26 A; not CCD-extracted. For N ND2 the imide anchor angle CG-ND2-C1 is widened to 128.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding OD1...O1 close contact. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "Q:malonylation": {
@@ -21644,7 +21644,7 @@
             "NE2"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 128.0,
           "dihedral": -180.0
         },
         {
@@ -21657,7 +21657,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "C2",
@@ -21669,7 +21669,7 @@
           ],
           "length": 1.52,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         },
         {
           "name": "C3",
@@ -21693,7 +21693,7 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": 90.0
         },
         {
           "name": "O3",
@@ -21705,14 +21705,14 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": -90.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); not CCD-extracted."
+        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); the terminal carboxyl is rotated about C2-C3 so O2/O3 dihedrals relative to C1-C2-C3 are 90.0/-90.0 deg (instead of 0.0/180.0 deg), keeping the carboxyl planar and raising the minimum O1...O2/O3 distance to about 3.26 A; not CCD-extracted. For Q NE2 the imide anchor angle CD-NE2-C1 is widened to 128.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding OE1...O1 close contact."
       }
     },
     "q:malonylation": {
@@ -21792,7 +21792,7 @@
             "NE2"
           ],
           "length": 1.35,
-          "angle": 120.0,
+          "angle": 128.0,
           "dihedral": -180.0
         },
         {
@@ -21805,7 +21805,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "C2",
@@ -21817,7 +21817,7 @@
           ],
           "length": 1.52,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         },
         {
           "name": "C3",
@@ -21841,7 +21841,7 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -90.0
         },
         {
           "name": "O3",
@@ -21853,14 +21853,14 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 90.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); the terminal carboxyl is rotated about C2-C3 so O2/O3 dihedrals relative to C1-C2-C3 are 90.0/-90.0 deg (instead of 0.0/180.0 deg), keeping the carboxyl planar and raising the minimum O1...O2/O3 distance to about 3.26 A; not CCD-extracted. For Q NE2 the imide anchor angle CD-NE2-C1 is widened to 128.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding OE1...O1 close contact. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "S:malonylation": {
@@ -21953,7 +21953,7 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": 90.0
         },
         {
           "name": "O3",
@@ -21965,14 +21965,14 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": -90.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); not CCD-extracted."
+        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); the terminal carboxyl is rotated about C2-C3 so O2/O3 dihedrals relative to C1-C2-C3 are 90.0/-90.0 deg (instead of 0.0/180.0 deg), keeping the carboxyl planar and raising the minimum O1...O2/O3 distance to about 3.26 A; not CCD-extracted."
       }
     },
     "s:malonylation": {
@@ -22065,7 +22065,7 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -90.0
         },
         {
           "name": "O3",
@@ -22077,14 +22077,14 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 90.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); the terminal carboxyl is rotated about C2-C3 so O2/O3 dihedrals relative to C1-C2-C3 are 90.0/-90.0 deg (instead of 0.0/180.0 deg), keeping the carboxyl planar and raising the minimum O1...O2/O3 distance to about 3.26 A; not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "T:malonylation": {
@@ -22189,7 +22189,7 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": 90.0
         },
         {
           "name": "O3",
@@ -22201,14 +22201,14 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": -90.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); not CCD-extracted."
+        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); the terminal carboxyl is rotated about C2-C3 so O2/O3 dihedrals relative to C1-C2-C3 are 90.0/-90.0 deg (instead of 0.0/180.0 deg), keeping the carboxyl planar and raising the minimum O1...O2/O3 distance to about 3.26 A; not CCD-extracted."
       }
     },
     "t:malonylation": {
@@ -22313,7 +22313,7 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -90.0
         },
         {
           "name": "O3",
@@ -22325,14 +22325,14 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 90.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); the terminal carboxyl is rotated about C2-C3 so O2/O3 dihedrals relative to C1-C2-C3 are 90.0/-90.0 deg (instead of 0.0/180.0 deg), keeping the carboxyl planar and raising the minimum O1...O2/O3 distance to about 3.26 A; not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "W:malonylation": {
@@ -22521,7 +22521,7 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": 90.0
         },
         {
           "name": "O3",
@@ -22533,14 +22533,14 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": -90.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); not CCD-extracted."
+        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); the terminal carboxyl is rotated about C2-C3 so O2/O3 dihedrals relative to C1-C2-C3 are 90.0/-90.0 deg (instead of 0.0/180.0 deg), keeping the carboxyl planar and raising the minimum O1...O2/O3 distance to about 3.26 A; not CCD-extracted."
       }
     },
     "w:malonylation": {
@@ -22729,7 +22729,7 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -90.0
         },
         {
           "name": "O3",
@@ -22741,14 +22741,14 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 90.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); the terminal carboxyl is rotated about C2-C3 so O2/O3 dihedrals relative to C1-C2-C3 are 90.0/-90.0 deg (instead of 0.0/180.0 deg), keeping the carboxyl planar and raising the minimum O1...O2/O3 distance to about 3.26 A; not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "Y:malonylation": {
@@ -22865,7 +22865,7 @@
           ],
           "length": 1.35,
           "angle": 118.0,
-          "dihedral": -180.0
+          "dihedral": 90.0
         },
         {
           "name": "O1",
@@ -22877,7 +22877,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "C2",
@@ -22889,7 +22889,7 @@
           ],
           "length": 1.52,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         },
         {
           "name": "C3",
@@ -22913,7 +22913,7 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": 90.0
         },
         {
           "name": "O3",
@@ -22925,14 +22925,14 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": -90.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); not CCD-extracted."
+        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); the terminal carboxyl is rotated about C2-C3 so O2/O3 dihedrals relative to C1-C2-C3 are 90.0/-90.0 deg (instead of 0.0/180.0 deg), keeping the carboxyl planar and raising the minimum O1...O2/O3 distance to about 3.26 A; not CCD-extracted. For Tyr OH the C1 anchor torsion CE1-CZ-OH-C1 is 90.0 deg (instead of 180.0 deg) to twist the ester out of the phenyl plane, and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, avoiding O1...CE2 and ortho ring contacts."
       }
     },
     "y:malonylation": {
@@ -23049,7 +23049,7 @@
           ],
           "length": 1.35,
           "angle": 118.0,
-          "dihedral": -180.0
+          "dihedral": -90.0
         },
         {
           "name": "O1",
@@ -23061,7 +23061,7 @@
           ],
           "length": 1.22,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -180.0
         },
         {
           "name": "C2",
@@ -23073,7 +23073,7 @@
           ],
           "length": 1.52,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 0.0
         },
         {
           "name": "C3",
@@ -23097,7 +23097,7 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": 0.0
+          "dihedral": -90.0
         },
         {
           "name": "O3",
@@ -23109,14 +23109,14 @@
           ],
           "length": 1.25,
           "angle": 120.0,
-          "dihedral": -180.0
+          "dihedral": 90.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard malonyl geometry (X-C1 1.35/1.78 A, C1=O1 1.22 A, C1-C2-C3 1.52 A each, C3-O2/O3 1.25 A, planar carbonyls/carboxyl); the terminal carboxyl is rotated about C2-C3 so O2/O3 dihedrals relative to C1-C2-C3 are 90.0/-90.0 deg (instead of 0.0/180.0 deg), keeping the carboxyl planar and raising the minimum O1...O2/O3 distance to about 3.26 A; not CCD-extracted. For Tyr OH the C1 anchor torsion CE1-CZ-OH-C1 is 90.0 deg (instead of 180.0 deg) to twist the ester out of the phenyl plane, and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, avoiding O1...CE2 and ortho ring contacts. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "C:benzylation": {
@@ -23469,7 +23469,7 @@
           ],
           "length": 1.51,
           "angle": 112.0,
-          "dihedral": -180.0
+          "dihedral": 120.0
         },
         {
           "name": "C3",
@@ -23536,7 +23536,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard benzyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.51 A, planar regular phenyl ring C3..C7 with C-C 1.395 A and 120 deg angles); not CCD-extracted."
+        "notes": "Standard benzyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.51 A, planar regular phenyl ring C3..C7 with C-C 1.395 A and 120 deg angles); not CCD-extracted. For His ND1 the C1-C2 torsion is 120.0 deg (instead of 180.0 deg) to avoid a close contact with the imidazole ring."
       }
     },
     "h:benzylation": {
@@ -23641,7 +23641,7 @@
           ],
           "length": 1.51,
           "angle": 112.0,
-          "dihedral": -180.0
+          "dihedral": -120.0
         },
         {
           "name": "C3",
@@ -23708,7 +23708,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard benzyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.51 A, planar regular phenyl ring C3..C7 with C-C 1.395 A and 120 deg angles); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard benzyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.51 A, planar regular phenyl ring C3..C7 with C-C 1.395 A and 120 deg angles); not CCD-extracted. For His ND1 the C1-C2 torsion is 120.0 deg (instead of 180.0 deg) to avoid a close contact with the imidazole ring. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "K:benzylation": {
@@ -25384,7 +25384,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard benzyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.51 A, planar regular phenyl ring C3..C7 with C-C 1.395 A and 120 deg angles); not CCD-extracted. For Trp NE1, the C1-C2 torsion is 120 deg (instead of 180 deg) to avoid a close contact with the indole ring."
+        "notes": "Standard benzyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.51 A, planar regular phenyl ring C3..C7 with C-C 1.395 A and 120 deg angles); not CCD-extracted. For Trp NE1 the C1-C2 torsion is 120.0 deg (instead of 180.0 deg) to avoid a close contact with the indole ring."
       }
     },
     "w:benzylation": {
@@ -25604,7 +25604,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Standard benzyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.51 A, planar regular phenyl ring C3..C7 with C-C 1.395 A and 120 deg angles); not CCD-extracted. For Trp NE1, the C1-C2 torsion is 120 deg (instead of 180 deg) to avoid a close contact with the indole ring. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Standard benzyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.51 A, planar regular phenyl ring C3..C7 with C-C 1.395 A and 120 deg angles); not CCD-extracted. For Trp NE1 the C1-C2 torsion is 120.0 deg (instead of 180.0 deg) to avoid a close contact with the indole ring. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "Y:benzylation": {
@@ -40802,7 +40802,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Aromatic C-H nitration: N1 along outward in-plane missing-H direction (C-N 1.47 A); planar O1/O2 in ring plane (N-O 1.22 A, C-N-O 118 deg, O-N-O 124 deg); not CCD-extracted."
+        "notes": "Aromatic C-H nitration: N1 along outward in-plane missing-H direction (C-N 1.47 A); planar O1/O2 in ring plane by default (N-O 1.22 A, C-N-O 118 deg, O-N-O 124 deg); not CCD-extracted."
       }
     },
     "f:nitration": {
@@ -40938,7 +40938,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Aromatic C-H nitration: N1 along outward in-plane missing-H direction (C-N 1.47 A); planar O1/O2 in ring plane (N-O 1.22 A, C-N-O 118 deg, O-N-O 124 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Aromatic C-H nitration: N1 along outward in-plane missing-H direction (C-N 1.47 A); planar O1/O2 in ring plane by default (N-O 1.22 A, C-N-O 118 deg, O-N-O 124 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "H:nitration": {
@@ -41062,7 +41062,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Aromatic C-H nitration: N1 along outward in-plane missing-H direction (C-N 1.47 A); planar O1/O2 in ring plane (N-O 1.22 A, C-N-O 118 deg, O-N-O 124 deg); not CCD-extracted."
+        "notes": "Aromatic C-H nitration: N1 along outward in-plane missing-H direction (C-N 1.47 A); planar O1/O2 in ring plane by default (N-O 1.22 A, C-N-O 118 deg, O-N-O 124 deg); not CCD-extracted."
       }
     },
     "h:nitration": {
@@ -41186,7 +41186,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Aromatic C-H nitration: N1 along outward in-plane missing-H direction (C-N 1.47 A); planar O1/O2 in ring plane (N-O 1.22 A, C-N-O 118 deg, O-N-O 124 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Aromatic C-H nitration: N1 along outward in-plane missing-H direction (C-N 1.47 A); planar O1/O2 in ring plane by default (N-O 1.22 A, C-N-O 118 deg, O-N-O 124 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "W:nitration": {
@@ -41358,7 +41358,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Aromatic C-H nitration: N1 along outward in-plane missing-H direction (C-N 1.47 A); planar O1/O2 in ring plane (N-O 1.22 A, C-N-O 118 deg, O-N-O 124 deg); not CCD-extracted."
+        "notes": "Aromatic C-H nitration: N1 along outward in-plane missing-H direction (C-N 1.47 A); planar O1/O2 in ring plane by default (N-O 1.22 A, C-N-O 118 deg, O-N-O 124 deg); not CCD-extracted."
       }
     },
     "w:nitration": {
@@ -41530,7 +41530,7 @@
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Aromatic C-H nitration: N1 along outward in-plane missing-H direction (C-N 1.47 A); planar O1/O2 in ring plane (N-O 1.22 A, C-N-O 118 deg, O-N-O 124 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Aromatic C-H nitration: N1 along outward in-plane missing-H direction (C-N 1.47 A); planar O1/O2 in ring plane by default (N-O 1.22 A, C-N-O 118 deg, O-N-O 124 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "Y:nitration": {
@@ -41659,7 +41659,7 @@
           ],
           "length": 1.22,
           "angle": 118.0,
-          "dihedral": -180.0
+          "dihedral": 135.0
         },
         {
           "name": "O2",
@@ -41671,14 +41671,14 @@
           ],
           "length": 1.22,
           "angle": 118.0,
-          "dihedral": 0.0
+          "dihedral": -45.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Aromatic C-H nitration: N1 along outward in-plane missing-H direction (C-N 1.47 A); planar O1/O2 in ring plane (N-O 1.22 A, C-N-O 118 deg, O-N-O 124 deg); not CCD-extracted."
+        "notes": "Aromatic C-H nitration: N1 along outward in-plane missing-H direction (C-N 1.47 A); planar O1/O2 in ring plane by default (N-O 1.22 A, C-N-O 118 deg, O-N-O 124 deg); not CCD-extracted. For Tyr CE1 the locally planar nitro group is twisted 45.0 deg about CE1-N1 out of the phenyl plane to avoid the ortho-OH O1...OH close contact."
       }
     },
     "y:nitration": {
@@ -41807,7 +41807,7 @@
           ],
           "length": 1.22,
           "angle": 118.0,
-          "dihedral": -180.0
+          "dihedral": -135.0
         },
         {
           "name": "O2",
@@ -41819,14 +41819,14 @@
           ],
           "length": 1.22,
           "angle": 118.0,
-          "dihedral": 0.0
+          "dihedral": 45.0
         }
       ],
       "equivalent_to": null,
       "provenance": {
         "mode": "template",
         "reference": "standard covalent geometry template",
-        "notes": "Aromatic C-H nitration: N1 along outward in-plane missing-H direction (C-N 1.47 A); planar O1/O2 in ring plane (N-O 1.22 A, C-N-O 118 deg, O-N-O 124 deg); not CCD-extracted. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
+        "notes": "Aromatic C-H nitration: N1 along outward in-plane missing-H direction (C-N 1.47 A); planar O1/O2 in ring plane by default (N-O 1.22 A, C-N-O 118 deg, O-N-O 124 deg); not CCD-extracted. For Tyr CE1 the locally planar nitro group is twisted 45.0 deg about CE1-N1 out of the phenyl plane to avoid the ortho-OH O1...OH close contact. D product constructed by mirroring the L product atom list (all dihedrals negated, same names/refs/lengths/angles) on the D parent backbone."
       }
     },
     "N:deamidation": {

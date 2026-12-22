@@ -53,6 +53,7 @@ __all__ = [
     "DTyrGeo",
     "DValGeo",
     "geometry",
+    "rotamer_count",
 ]
 
 
@@ -60,6 +61,18 @@ class Geo:
     """Geometry base class"""
 
     residue_name: str
+    _rotamer_count: int = 0
+
+    def rotamer_count(self) -> int:
+        """Return the number of rotamer angles expected by this geometry.
+
+        Geometries without rotamer support return 0. A modified-residue
+        ``SpecGeo`` derives its count from its parent geometry.
+        """
+        parent_geo = getattr(self, "parent_geo", None)
+        if isinstance(parent_geo, Geo):
+            return parent_geo.rotamer_count()
+        return self._rotamer_count
 
     # Geometry to bring together residue
     peptide_bond: float
@@ -177,6 +190,8 @@ class DAlaGeo(AlaGeo):
 class SerGeo(Geo):
     """Geometry of Serine"""
 
+    _rotamer_count = 1
+
     def __init__(self):
         self.CA_N_length = 1.46
         self.CA_C_length = 1.52
@@ -227,6 +242,8 @@ class DSerGeo(SerGeo):
 class CysGeo(Geo):
     """Geometry of Cystine"""
 
+    _rotamer_count = 1
+
     def __init__(self):
         self.CA_N_length = 1.46
         self.CA_C_length = 1.52
@@ -276,6 +293,8 @@ class DCysGeo(CysGeo):
 
 class ValGeo(Geo):
     """Geometry of Valine"""
+
+    _rotamer_count = 2
 
     def __init__(self):
         self.CA_N_length = 1.46
@@ -332,6 +351,8 @@ class DValGeo(ValGeo):
 
 class IleGeo(Geo):
     """Geometry of Isoleucine"""
+
+    _rotamer_count = 3
 
     def __init__(self):
         self.CA_N_length = 1.46
@@ -407,6 +428,8 @@ class DIleGeo(IleGeo):
 class LeuGeo(Geo):
     """Geometry of Leucine"""
 
+    _rotamer_count = 3
+
     def __init__(self):
         self.CA_N_length = 1.46
         self.CA_C_length = 1.52
@@ -478,6 +501,8 @@ class DLeuGeo(LeuGeo):
 class ThrGeo(Geo):
     """Geometry of Threonine"""
 
+    _rotamer_count = 2
+
     def __init__(self):
         self.CA_N_length = 1.46
         self.CA_C_length = 1.52
@@ -533,6 +558,8 @@ class DThrGeo(ThrGeo):
 
 class ArgGeo(Geo):
     """Geometry of Arginine"""
+
+    _rotamer_count = 6
 
     def __init__(self):
         self.CA_N_length = 1.46
@@ -621,6 +648,8 @@ class DArgGeo(ArgGeo):
 class LysGeo(Geo):
     """Geometry of Lysine"""
 
+    _rotamer_count = 4
+
     def __init__(self):
         self.CA_N_length = 1.46
         self.CA_C_length = 1.52
@@ -698,6 +727,8 @@ class DLysGeo(LysGeo):
 class AspGeo(Geo):
     """Geometry of Aspartic Acid"""
 
+    _rotamer_count = 2
+
     def __init__(self):
         self.CA_N_length = 1.46
         self.CA_C_length = 1.52
@@ -763,6 +794,8 @@ class DAspGeo(AspGeo):
 class AsnGeo(Geo):
     """Geometry of Asparagine"""
 
+    _rotamer_count = 2
+
     def __init__(self):
         self.CA_N_length = 1.46
         self.CA_C_length = 1.52
@@ -827,6 +860,8 @@ class DAsnGeo(AsnGeo):
 
 class GluGeo(Geo):
     """Geometry of Glutamic Acid"""
+
+    _rotamer_count = 3
 
     def __init__(self):
         self.CA_N_length = 1.46
@@ -906,6 +941,8 @@ class DGluGeo(GluGeo):
 class GlnGeo(Geo):
     """Geometry of Glutamine"""
 
+    _rotamer_count = 3
+
     def __init__(self):
         self.CA_N_length = 1.46
         self.CA_C_length = 1.52
@@ -984,6 +1021,8 @@ class DGlnGeo(GlnGeo):
 class MetGeo(Geo):
     """Geometry of Methionine"""
 
+    _rotamer_count = 3
+
     def __init__(self):
         self.CA_N_length = 1.46
         self.CA_C_length = 1.52
@@ -1052,6 +1091,8 @@ class DMetGeo(MetGeo):
 
 class HisGeo(Geo):
     """Geometry of Histidine"""
+
+    _rotamer_count = 2
 
     def __init__(self):
         self.CA_N_length = 1.46
@@ -1177,6 +1218,8 @@ class DProGeo(ProGeo):
 class PheGeo(Geo):
     """Geometry of Phenylalanine"""
 
+    _rotamer_count = 2
+
     def __init__(self):
         self.CA_N_length = 1.46
         self.CA_C_length = 1.52
@@ -1256,6 +1299,8 @@ class DPheGeo(PheGeo):
 
 class TyrGeo(Geo):
     """Geometry of Tyrosine"""
+
+    _rotamer_count = 2
 
     def __init__(self):
         self.CA_N_length = 1.46
@@ -1344,6 +1389,8 @@ class DTyrGeo(TyrGeo):
 
 class TrpGeo(Geo):
     """Geometry of Tryptophan"""
+
+    _rotamer_count = 2
 
     def __init__(self):
         self.CA_N_length = 1.46
@@ -1532,3 +1579,21 @@ def geometry(AA: str) -> Geo:
         return DTrpGeo()
     else:
         raise ValueError(f"Invalid amino acid argument: {AA!r}")
+
+
+def rotamer_count(geo) -> int:
+    """Return the number of rotamer angles expected for a geometry object.
+
+    ``geo`` may be a :class:`Geo` instance (including a modified-residue
+    ``SpecGeo``) or a standard residue key accepted by :func:`geometry`.
+    Geometries/residues without rotamer support (for example Ala, Gly, Pro,
+    ACE and NME) return 0.
+    """
+    if isinstance(geo, str):
+        geo = geometry(geo)
+    if not isinstance(geo, Geo):
+        raise TypeError(
+            "geo must be a Geometry.Geo instance or standard residue key, "
+            "got {}".format(type(geo).__name__)
+        )
+    return geo.rotamer_count()

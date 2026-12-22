@@ -1345,6 +1345,102 @@ def make_res_from_spec(segID: int, N, CA, C, O, spec_geo: SpecGeo) -> Residue:
 _make_res_from_spec = make_res_from_spec
 
 
+def _spec_for_residue(residue, *, catalog=None):
+    """Return the ResidueSpec for a library/custom/CCD residue, if any."""
+    marker = getattr(residue, "_peptideconstructor_residue_spec", None)
+    if isinstance(marker, ResidueSpec):
+        return marker
+    name = residue.get_resname()
+    if catalog is not None:
+        try:
+            return catalog.spec_for_pdb_name(name)
+        except FileNotFoundError:
+            return None
+    from . import residue_library
+
+    try:
+        return residue_library.spec_for_pdb_name(name)
+    except FileNotFoundError:
+        return None
+
+
+def _recompute_o_dependent_sidechain(residue, spec) -> None:
+    """Re-place side-chain atoms whose placement references moved backbone O.
+
+    When a terminal residue is extended, its carbonyl ``O`` is repositioned to
+    keep the new peptide bond planar. For spec residues whose AtomSpec chain
+    places an atom from an angle/bond reference involving ``O`` (``refs[1]``
+    or ``refs[2]``) or from an earlier atom that depends on such a reference,
+    those atoms are recomputed from the updated ``O`` using the same
+    ``calculateCoordinates`` convention as :func:`make_res_from_spec`.
+
+    An atom that references ``O`` only as its dihedral reference
+    (``refs[0]``) is deliberately left untouched: its bond length to
+    ``refs[2]`` and bond angle at ``refs[2]`` are independent of ``O`` and
+    are the quantities checked by validation, while recomputing it would
+    rotate the side chain around the ``refs[1]``-``refs[2]`` axis and can
+    invert the CA chirality encoded by CCD-derived specs (for example
+    ``CB`` with refs ``("O", "C", "CA")``). Malformed or missing entries are
+    skipped so validation can report them normally.
+    """
+    atom_specs = getattr(spec, "atoms", None)
+    if not atom_specs:
+        return
+    placed = {}
+    for backbone_name in ("N", "CA", "C", "O"):
+        if backbone_name in residue:
+            placed[backbone_name] = residue[backbone_name]
+    if "O" not in placed:
+        return
+    dirty = {"O"}
+    for atom_spec in atom_specs:
+        try:
+            name = atom_spec.name
+            refs = tuple(atom_spec.refs)
+            length = float(atom_spec.length)
+            angle = float(atom_spec.angle)
+            dihedral = float(atom_spec.dihedral)
+        except (AttributeError, OverflowError, TypeError, ValueError):
+            continue
+        if (
+            not isinstance(name, str)
+            or not name
+            or len(refs) != 3
+            or not all(isinstance(ref, str) and ref for ref in refs)
+            or len(set(refs)) != 3
+            or name in refs
+            or not all(
+                math.isfinite(value)
+                for value in (length, angle, dihedral)
+            )
+        ):
+            continue
+        if refs[1] not in dirty and refs[2] not in dirty:
+            if name in residue:
+                placed[name] = residue[name]
+            continue
+        ref_atoms = [placed.get(ref) for ref in refs]
+        if any(atom is None for atom in ref_atoms) or name not in residue:
+            continue
+        try:
+            coord = calculateCoordinates(
+                ref_atoms[0],
+                ref_atoms[1],
+                ref_atoms[2],
+                length,
+                angle,
+                dihedral,
+            )
+        except (ArithmeticError, AttributeError, TypeError, ValueError):
+            continue
+        coord_array = np.asarray(coord, dtype=float)
+        if coord_array.shape != (3,) or not np.isfinite(coord_array).all():
+            continue
+        residue[name].set_coord(coord_array)
+        placed[name] = residue[name]
+        dirty.add(name)
+
+
 def make_res_of_type(segID: int, N, CA, C, O, geo: Geo) -> Residue:
     if isinstance(geo, SpecGeo):
         res = make_res_from_spec(segID, N, CA, C, O, geo)
@@ -1397,9 +1493,25 @@ def make_res_of_type(segID: int, N, CA, C, O, geo: Geo) -> Residue:
     return res
 
 
-def _geometry_from_key(key: str) -> Geo:
-    """Resolve a standard one-letter/cap key or built-in library key to a
-    geometry object. Custom ``"custom:<ID>"`` keys are not resolved here."""
+def _geometry_from_key(key: str, *, catalog=None) -> Geo:
+    """Resolve a residue key to a geometry object.
+
+    With ``catalog`` supplied, standard keys, caps, aliases, built-in library
+    products, custom ``"custom:<ID>"`` residues and any additional
+    catalog-backed key types (such as resolved CCD keys) are resolved through
+    the catalog's ``geometry_for_key`` API. Without a catalog, standard keys,
+    caps and built-in library product/alias keys are supported; custom
+    ``"custom:<ID>"`` keys raise a ValueError explaining that a catalog is
+    required.
+    """
+    if catalog is not None:
+        return catalog.geometry_for_key(key)
+    if isinstance(key, str) and key.startswith("custom:"):
+        raise ValueError(
+            "Custom residue key {!r} cannot be resolved without a residue "
+            "catalog; pass catalog=ResidueCatalog.from_files([...]) to "
+            "resolve custom residue keys".format(key)
+        )
     try:
         return geometry(key)
     except ValueError as standard_error:
@@ -1411,8 +1523,15 @@ def _geometry_from_key(key: str) -> Geo:
             raise standard_error
 
 
-def _is_library_residue(residue) -> bool:
-    """Return whether ``residue`` is a recognized novel library product."""
+def _is_library_residue(residue, *, catalog=None) -> bool:
+    """Return whether ``residue`` is a recognized novel library/custom residue.
+
+    In-memory residues carrying a ``ResidueSpec`` marker are always
+    recognized. Otherwise the PDB residue name is looked up in ``catalog``
+    (when supplied) or in the built-in residue library (when ``catalog`` is
+    None); a supplied catalog can recognize custom and catalog-backed CCD PDB
+    names even after a PDB reload loses the in-memory marker.
+    """
     if not isinstance(residue, Residue):
         return False
     if residue.id[0] != " ":
@@ -1425,6 +1544,11 @@ def _is_library_residue(residue) -> bool:
     name = residue.get_resname().strip()
     if not name or name in ("ACE", "NME"):
         return False
+    if catalog is not None:
+        try:
+            return catalog.spec_for_pdb_name(name) is not None
+        except FileNotFoundError:
+            return False
     from . import residue_library
 
     try:
@@ -1433,21 +1557,23 @@ def _is_library_residue(residue) -> bool:
         return False
 
 
-def initialize_res(residue: Union[Geo, str]) -> Structure:
+def initialize_res(residue: Union[Geo, str], *, catalog=None) -> Structure:
     """Creates a new structure containing a single amino acid. The type and
     geometry of the amino acid are determined by the argument, which has to be
     either a geometry object or a residue key string: a standard one-letter
-    amino-acid code (uppercase L, lowercase D), ``"ACE"``/``"NME"``, or a
-    built-in library product/alias key such as ``"S:phosphorylation"``.
-    Custom ``"custom:<ID>"`` key strings are not resolved here (pass a
-    :class:`SpecGeo`/:class:`Geo` built from a ``ResidueCatalog`` instead).
-    ``"NME"`` is rejected because it is a C-terminal cap.
+    amino-acid code (uppercase L, lowercase D), ``"ACE"``/``"NME"``, a
+    built-in library product/alias key such as ``"S:phosphorylation"``, or a
+    catalog-backed key (such as ``"custom:<ID>"`` or a resolved CCD key) when
+    ``catalog`` is supplied. Without a catalog, custom ``"custom:<ID>"`` key
+    strings raise a ValueError explaining that a catalog is required. A
+    :class:`SpecGeo`/:class:`Geo` object is used directly regardless of
+    ``catalog``. ``"NME"`` is rejected because it is a C-terminal cap.
     The amino acid will be placed into chain A of model 0."""
 
     if isinstance(residue, Geo):
         geo = residue
     elif isinstance(residue, str):
-        geo = _geometry_from_key(residue)
+        geo = _geometry_from_key(residue, catalog=catalog)
     else:
         raise ValueError("Invalid residue argument:", residue)
 
@@ -1503,7 +1629,12 @@ def initialize_res(residue: Union[Geo, str]) -> Structure:
 
 
 def getReferenceResidue(
-    structure: Structure, index, model_id: int = 0, chain_id: str = "A"
+    structure: Structure,
+    index,
+    model_id: int = 0,
+    chain_id: str = "A",
+    *,
+    catalog=None,
 ) -> Residue:
     """Returns the first (index = 0) or last (index = -1) residue of the
     requested chain and model of the given structure (chain A, model 0 by
@@ -1512,10 +1643,12 @@ def getReferenceResidue(
     Standard amino acids, ``ACE``/``NME`` caps, built-in library product PDB
     names (including after a PDB reload), and in-memory custom residues
     created from a :class:`SpecGeo` (which carry an internal residue-spec
-    marker) are recognized. A custom residue reloaded from a PDB file loses
-    that marker and its custom PDB name is not auto-recognized here; this
-    lower-level helper does not take a catalog and raises ValueError for such
-    a terminal residue instead.
+    marker) are recognized. When ``catalog`` is supplied, catalog-backed
+    residues whose PDB names are known to the catalog (custom residues and
+    catalog-resolved CCD residues) are recognized too, including after a PDB
+    reload loses the in-memory marker. Without a catalog, a custom residue
+    reloaded from a PDB file is not auto-recognized and raises ValueError
+    with a hint that a catalog is required.
 
     Raises ValueError when the model or chain is missing, the chain is empty,
     the index is out of range, or the selected residue is not a recognized
@@ -1560,24 +1693,53 @@ def getReferenceResidue(
     if name in ["ACE", "NME"]:
         pass
     else:
-        if not is_aa(resRef) and not _is_library_residue(resRef):
+        if not is_aa(resRef) and not _is_library_residue(
+            resRef, catalog=catalog
+        ):
+            if catalog is None:
+                raise ValueError(
+                    "Reference residue is not an amino acid; custom or CCD "
+                    "residues reloaded from a PDB file require a residue "
+                    "catalog"
+                )
             raise ValueError("Reference residue is not an amino acid")
 
     return resRef
 
 
 def add_residue_from_geo(
-    structure: Structure, geo: Geo, model_id: int = 0, chain_id: str = "A"
+    structure: Structure,
+    geo: Geo,
+    model_id: int = 0,
+    chain_id: str = "A",
+    *,
+    catalog=None,
 ) -> Structure:
     """Adds a residue to the requested chain and model of the given
     structure (chain A, model 0 by default), and returns the new structure.
     The residue to be added is determined by the geometry object given as
-    second argument.
+    second argument. ``catalog`` is forwarded to :func:`getReferenceResidue`
+    so a custom or CCD terminal residue recognized via the catalog can be
+    extended.
+
+    For a :class:`SpecGeo` residue, side-chain AtomSpecs are evaluated from
+    the same local backbone geometry as :func:`initialize_res` (including
+    the local ``N_CA_C_O_diangle`` oxygen orientation used to encode CCD
+    chirality). After the carbonyl ``O`` atoms are positioned for peptide
+    planarity, side-chain atoms whose bond/angle spec references involve a
+    moved ``O`` (directly or transitively through ``refs[1]``/``refs[2]``)
+    are re-placed so their validation geometry matches the final structure;
+    atoms referencing ``O`` only as a dihedral reference keep their local
+    coordinates.
 
     This function is a helper function and should not normally be called
     directly. Call add_residue() instead."""
     resRef = getReferenceResidue(
-        structure, -1, model_id=model_id, chain_id=chain_id
+        structure,
+        -1,
+        model_id=model_id,
+        chain_id=chain_id,
+        catalog=catalog,
     )
     chain = structure[model_id][chain_id]
     if resRef.get_resname() == "NME":
@@ -1624,7 +1786,13 @@ def add_residue_from_geo(
     C_coord = calculateCoordinates(resRef["C"], N, CA, CA_C_length, N_CA_C_angle, phi)
     C = Atom("C", C_coord, 0.0, 1.0, " ", " C", 0, "C")
 
-    ##Create Carbonyl atom (to be moved later)
+    if geo.residue_name == "NME":
+        CA = Atom("CH3", CA_coord, 0.0, 1.0, " ", " CH3", 0, "C")
+        new_CA_name = "CH3"
+    else:
+        new_CA_name = "CA"
+
+    ## Create Carbonyl atom (to be moved later)
     C_O_length = geo.C_O_length
     CA_C_O_angle = geo.CA_C_O_angle
     N_CA_C_O_diangle = geo.N_CA_C_O_diangle
@@ -1633,12 +1801,6 @@ def add_residue_from_geo(
         N, CA, C, C_O_length, CA_C_O_angle, N_CA_C_O_diangle
     )
     O = Atom("O", carbonyl, 0.0, 1.0, " ", " O", 0, "O")
-
-    if geo.residue_name == "NME":
-        CA = Atom("CH3", CA_coord, 0.0, 1.0, " ", " CH3", 0, "C")
-        new_CA_name = "CH3"
-    else:
-        new_CA_name = "CA"
 
     res = make_res_of_type(segID, N, CA, C, O, geo)
 
@@ -1649,14 +1811,23 @@ def add_residue_from_geo(
             res["N"], resRef[CA_name], resRef["C"], C_O_length, CA_C_O_angle, 180.0
         )
     )
+    previous_spec = _spec_for_residue(resRef, catalog=catalog)
+    if previous_spec is not None:
+        _recompute_o_dependent_sidechain(resRef, previous_spec)
 
     # The new residue's carbonyl O is likewise placed with a 180 degree
-    # dihedral so the peptide bond stays planar.
+    # dihedral so the peptide bond stays planar. Spec side-chain atoms whose
+    # validation geometry references the moved O are updated afterwards;
+    # dihedral-only O references keep the builder's initial O orientation
+    # (which CCD-derived specs use to encode side-chain chirality).
     res["O"].set_coord(
         calculateCoordinates(
             res["N"], res[new_CA_name], res["C"], C_O_length, CA_C_O_angle, 180.0
         )
     )
+    new_spec = _spec_for_residue(res, catalog=catalog)
+    if new_spec is not None:
+        _recompute_o_dependent_sidechain(res, new_spec)
 
     chain.add(res)
 
@@ -1718,6 +1889,7 @@ def add_residue(
     *,
     model_id: int = 0,
     chain_id: str = "A",
+    catalog=None,
 ) -> Structure:
     """Adds a residue to the requested chain and model of the given
     structure (chain A, model 0 by default), and returns the new structure.
@@ -1726,9 +1898,13 @@ def add_residue(
     omega are ignored) or as a residue key string: a standard one-letter
     amino-acid code (uppercase L, lowercase D), ``"NME"`` (``"ACE"`` is
     rejected here because it can only initialize a peptide), or a built-in
-    library product/alias key such as ``"S:phosphorylation"``. Custom
-    ``"custom:<ID>"`` key strings are not resolved here; pass a
-    :class:`SpecGeo`/:class:`Geo` built from a ``ResidueCatalog`` instead.
+    library product/alias key such as ``"S:phosphorylation"``, or a
+    catalog-backed key (such as ``"custom:<ID>"`` or a resolved CCD key) when
+    ``catalog`` is supplied. Without a catalog, custom ``"custom:<ID>"`` key
+    strings raise a ValueError explaining that a catalog is required.
+    ``catalog`` is also forwarded to :func:`add_residue_from_geo` /
+    :func:`getReferenceResidue` so custom or CCD terminal residues recognized
+    through the catalog can be extended.
     For a key string, the optional arguments phi, psi_im1, and omega override
     the corresponding backbone angles of the residue's default geometry.
     Angles left as None keep the geometry defaults, and omega is used as
@@ -1737,7 +1913,7 @@ def add_residue(
     if isinstance(residue, Geo):
         geo = residue
     elif isinstance(residue, str):
-        geo = _geometry_from_key(residue)
+        geo = _geometry_from_key(residue, catalog=catalog)
         if phi is not None:
             geo.phi = phi
         if psi_im1 is not None:
@@ -1748,7 +1924,11 @@ def add_residue(
         raise ValueError("Invalid residue argument:", residue)
 
     return add_residue_from_geo(
-        structure, geo, model_id=model_id, chain_id=chain_id
+        structure,
+        geo,
+        model_id=model_id,
+        chain_id=chain_id,
+        catalog=catalog,
     )
 
 
@@ -1812,6 +1992,7 @@ def add_terminal_OXT(
     *,
     model_id: int = 0,
     chain_id: str = "A",
+    catalog=None,
 ) -> Structure:
     """Adds a terminal oxygen atom ('OXT') to the last residue of the
     requested chain and model of the given structure (chain A, model 0 by
@@ -1821,12 +2002,13 @@ def add_terminal_OXT(
     The last residue is resolved through :func:`getReferenceResidue`, which
     recognizes standard amino acids, built-in library product PDB names
     (including after a PDB reload), and in-memory custom residues carrying an
-    internal residue-spec marker. A custom residue reloaded from a PDB file
-    lacks that marker and is not auto-recognized, so this function raises
-    ValueError for it; use built-in keys or catalog-aware high-level APIs for
-    reloaded custom structures. Capped residues, residues missing backbone
-    N/CA/C/O atoms, and residues that already carry OXT are also rejected by
-    this function.
+    internal residue-spec marker. When ``catalog`` is supplied, catalog-backed
+    residues (custom and catalog-resolved CCD PDB names) are recognized too,
+    including after a PDB reload loses the marker. A custom residue reloaded
+    from a PDB file without a catalog is not auto-recognized and raises
+    ValueError with a hint that a catalog is required. Capped residues,
+    residues missing backbone N/CA/C/O atoms, and residues that already carry
+    OXT are also rejected by this function.
 
     This function should be used only when the structure object is completed
     and no further residues need to be appended."""
@@ -1835,7 +2017,11 @@ def add_terminal_OXT(
 
     # obtain last residue infomation
     resRef = getReferenceResidue(
-        structure, -1, model_id=model_id, chain_id=chain_id
+        structure,
+        -1,
+        model_id=model_id,
+        chain_id=chain_id,
+        catalog=catalog,
     )
     chain = structure[model_id][chain_id]
     res_name = resRef.get_resname()

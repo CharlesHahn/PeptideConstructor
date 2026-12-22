@@ -2,8 +2,9 @@
 
 The checks are deliberately limited to geometry and stereochemistry. They
 compare backbone bond lengths and angles against the reference constants in
-:mod:`PeptideConstructor.Geometry`, check peptide-bond planarity, cap and
-OXT placement, CA chirality against a supplied (optionally D/L) sequence,
+:mod:`PeptideConstructor.Geometry`, compare spec-residue side-chain bond
+lengths and angles against the residue spec, check peptide-bond planarity, cap
+and OXT placement, CA chirality against a supplied (optionally D/L) sequence,
 and simple heavy-atom clashes. Passing these checks says nothing about
 energetics or stability: no force field is evaluated, no energy is computed,
 and no coordinate is modified.
@@ -378,6 +379,9 @@ def _check_library_residue(
     position: int,
     n_residues: int,
     spec,
+    bond_tolerance: float = 0.05,
+    angle_tolerance: float = 5.0,
+    non_finite_residues=None,
 ) -> None:
     _check_duplicate_atoms(report, residue)
     _check_oxt_position(report, residue, position, n_residues, is_cap=False)
@@ -385,6 +389,111 @@ def _check_library_residue(
         atom.name for atom in spec.atoms
     )
     _check_missing_atoms(report, residue, required)
+    _check_sidechain_geometry(
+        report,
+        residue,
+        spec,
+        bond_tolerance,
+        angle_tolerance,
+        non_finite_residues,
+    )
+
+
+def _atom_has_finite_coordinates(atom: Atom) -> bool:
+    raw_coord = atom.get_coord()
+    try:
+        coords = tuple(float(raw_coord[index]) for index in range(3))
+    except (TypeError, ValueError, IndexError):
+        return False
+    return all(math.isfinite(value) for value in coords)
+
+
+def _check_sidechain_geometry(
+    report: ValidationReport,
+    residue: Residue,
+    spec,
+    bond_tolerance: float,
+    angle_tolerance: float,
+    non_finite_residues=None,
+) -> None:
+    """Check spec side-chain bond lengths and angles against the reference.
+
+    Each spec atom is placed from its three references, so the bond
+    ``atom -- refs[2]`` is compared with ``length`` and the angle
+    ``refs[1] -- refs[2] -- atom`` with ``angle``. Atoms whose own or
+    reference coordinates are missing or non-finite, or whose spec fields are
+    malformed, are skipped: their structural problems are reported by the
+    atom-presence and non-finite-coordinate checks instead of generating
+    misleading geometry warnings.
+    """
+    if id(residue) in (non_finite_residues or ()):
+        return
+    atom_specs = getattr(spec, "atoms", None)
+    if not atom_specs:
+        return
+    residue_id = residue.id[1]
+    for atom_spec in atom_specs:
+        try:
+            name = atom_spec.name
+            refs = tuple(atom_spec.refs)
+            expected_length = float(atom_spec.length)
+            expected_angle = float(atom_spec.angle)
+        except (AttributeError, OverflowError, TypeError, ValueError):
+            continue
+        if (
+            not isinstance(name, str)
+            or not name
+            or len(refs) != 3
+            or not all(isinstance(ref, str) and ref for ref in refs)
+            or len(set(refs)) != 3
+            or name in refs
+        ):
+            continue
+        if not (
+            math.isfinite(expected_length)
+            and math.isfinite(expected_angle)
+        ):
+            continue
+
+        atom = _atom(residue, name)
+        ref_atoms = _atoms(residue, refs)
+        if atom is None or ref_atoms is None:
+            continue
+        if not all(
+            _atom_has_finite_coordinates(item)
+            for item in (atom,) + ref_atoms
+        ):
+            continue
+
+        _, ref_b, ref_c = ref_atoms
+        try:
+            _check_distance(
+                report,
+                residue_id,
+                atom,
+                ref_c,
+                "{}-{}".format(name, refs[2]),
+                expected_length,
+                bond_tolerance,
+            )
+            _check_angle(
+                report,
+                residue_id,
+                ref_b,
+                ref_c,
+                atom,
+                "{}-{}-{}".format(refs[1], refs[2], name),
+                expected_angle,
+                angle_tolerance,
+            )
+        except (
+            ArithmeticError,
+            AttributeError,
+            IndexError,
+            TypeError,
+            ValueError,
+        ):
+            continue
 
 
 def _check_cap_residue(
@@ -935,9 +1044,10 @@ def validate_structure(
 
     The structure is inspected but never modified. Non-finite atom
     coordinates, bond lengths, bond angles, peptide-bond planarity, cap/OXT
-    placement, CA chirality and simple heavy-atom clashes are reported as
-    warnings or errors. A clean report is not evidence of energetic or
-    conformational stability.
+    placement, CA chirality, simple heavy-atom clashes, and side-chain bond
+    lengths/angles of spec residues (novel library, custom and CCD) are
+    reported as warnings or errors. A clean report is not evidence of
+    energetic or conformational stability.
 
     Parameters
     ----------
@@ -948,11 +1058,13 @@ def validate_structure(
         standard one-letter sequence (uppercase L, lowercase D). A list/tuple
         may contain standard one-letter keys and/or library product/alias
         keys such as ``"S:phosphorylation"`` (and custom keys such as
-        ``"custom:MYRES"`` when ``catalog`` is supplied); aliases expect their
+        ``"custom:MYRES"`` or catalog-resolved CCD keys such as
+        ``"ccd:SEP"`` when ``catalog`` is supplied); aliases expect their
         equivalent standard residue. When given, the residue count, residue
         names and CA chirality are checked. When omitted, sequence and
-        chirality are not checked (recognized library residues are still
-        validated for atoms and backbone geometry).
+        chirality are not checked (recognized spec residues are still
+        validated for atoms, backbone geometry and side-chain geometry when
+        their spec is available).
     strict : bool, optional
         When True, raise :class:`PeptideValidationError` if the report
         contains an error. When False (default), only report issues.
@@ -961,11 +1073,11 @@ def validate_structure(
     chain_id : str, optional
         Chain id to validate (default ``"A"``).
     bond_tolerance : float, optional
-        Maximum absolute deviation of a backbone bond length from the
-        reference value, in Angstrom (default 0.05).
+        Maximum absolute deviation of a backbone or spec side-chain bond
+        length from the reference value, in Angstrom (default 0.05).
     angle_tolerance : float, optional
-        Maximum absolute deviation of a backbone bond angle from the
-        reference value, in degrees (default 5.0).
+        Maximum absolute deviation of a backbone or spec side-chain bond
+        angle from the reference value, in degrees (default 5.0).
     omega_tolerance : float, optional
         Maximum deviation of the peptide-bond dihedral from planarity, in
         degrees (default 30.0). Both 0 (cis) and 180 (trans) are accepted, so
@@ -980,9 +1092,9 @@ def validate_structure(
         are skipped regardless of residue numbering.
     catalog : ResidueCatalog, optional
         Optional residue catalog supplying custom ``"custom:<ID>"`` residue
-        keys and custom PDB names in addition to the built-in residue
-        library. When omitted, only standard residues/caps and the built-in
-        library are recognized.
+        keys, custom PDB names and resolved CCD keys/PDB names in addition to
+        the built-in residue library. When omitted, only standard residues/
+        caps and the built-in library are recognized.
 
     Returns
     -------
@@ -1056,7 +1168,14 @@ def validate_structure(
                     spec = marker
             if spec is not None:
                 _check_library_residue(
-                    report, residue, position, len(residues), spec
+                    report,
+                    residue,
+                    position,
+                    len(residues),
+                    spec,
+                    bond_tolerance,
+                    angle_tolerance,
+                    non_finite_residues,
                 )
                 backbone_records.append((position, residue, spec.parent))
                 recognized.append((position, residue, None, spec))

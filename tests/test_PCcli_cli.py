@@ -508,17 +508,27 @@ def test_build_caps_rejected_as_sequence_tokens(workdir, capsys, cap_token):
 
 def test_build_ccd_token_rejected(workdir, capsys):
     out = workdir / "out.pdb"
+    empty_cache = workdir / "empty_ccd_cache"
     code, stdout, stderr = run_cli(
-        ["build", "-s", "ccd:SEP", "-o", str(out)], capsys
+        [
+            "build",
+            "-s",
+            "ccd:SEP",
+            "-o",
+            str(out),
+            "--ccd-cache",
+            str(empty_cache),
+            "--ccd-offline",
+        ],
+        capsys,
     )
     assert_clean_error(
         code,
         stdout,
         stderr,
         "invalid residue token 'ccd:SEP' at position 1",
-        "CCD residue provider is not available",
-        "--residue-file",
-        "custom:<ID>",
+        "CCD component 'SEP'",
+        "offline=True",
     )
     assert not out.exists()
 
@@ -959,8 +969,8 @@ def test_build_spec_empty_manifest_path_error(workdir, capsys):
             "did you mean 'S:phosphorylation'?",
         ),
         (
-            ["A", "ccd:SEP"],
-            "CCD residue provider is not available",
+            ["A", "ccd:"],
+            "CCD residue keys must include a component ID",
         ),
         (
             ["A", "custom:MYRES"],
@@ -3199,8 +3209,20 @@ def test_show_unknown_suggestions_and_errors(workdir, capsys):
     assert "Unknown residue key" not in stderr
     assert stderr.lower().count("unknown residue key") == 1
 
-    code, stdout, stderr = run_cli(["show", "ccd:SEP"], capsys)
-    assert_clean_error(code, stdout, stderr, "CCD residue provider")
+    empty_cache = workdir / "empty_ccd_cache"
+    code, stdout, stderr = run_cli(
+        [
+            "show",
+            "ccd:SEP",
+            "--ccd-cache",
+            str(empty_cache),
+            "--ccd-offline",
+        ],
+        capsys,
+    )
+    assert_clean_error(
+        code, stdout, stderr, "CCD component 'SEP'", "offline=True"
+    )
 
     code, stdout, stderr = run_cli(["show", ""], capsys)
     assert_clean_error(code, stdout, stderr, "residue key must not be empty")

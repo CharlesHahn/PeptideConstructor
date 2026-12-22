@@ -20,6 +20,7 @@ import stat
 import sys
 import tempfile
 import time
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -27,10 +28,13 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import Bio.PDB
 
 from . import __version__
+from . import io as _io
 from . import validation as _validation
-from .api import seq2pep
+from .api import build_multi_chain, build_peptide, seq2pep
 from .append import append_residues
+from .ccd_provider import CCDProvider
 from .residue_catalog import ResidueCatalog
+from .rotamers import is_finite_real_number, validate_rotamer_mapping
 
 _PRESETS = ("l", "a", "b", "la", "lb")
 _PRESET_SET = frozenset(_PRESETS)
@@ -39,14 +43,27 @@ _SPEC_KEYS = frozenset(
     (
         "schema_version",
         "residues",
+        "chains",
         "secondary_structure",
         "cap",
+        "rotamers",
         "residue_files",
         "output",
         "manifest",
         "validate",
+        "format",
+        "ccd_cache",
+        "ccd_offline",
+        "models",
+        "spacing",
     )
 )
+_CHAIN_SPEC_KEYS = frozenset(
+    ("chain_id", "residues", "secondary_structure", "cap", "rotamers")
+)
+_OUTPUT_FORMATS = ("pdb", "mmcif")
+_TERMINI = ("C", "N")
+_ROTAMER_KEY_RE = re.compile(r"^(?:0|[1-9][0-9]*)$")
 _TOKEN_SPLIT_RE = re.compile(r"[\s,]+")
 _ASCII_LETTERS_RE = re.compile(r"^[A-Za-z]+$")
 _ONE_LETTER_RE = re.compile(r"^[A-Za-z]$")
@@ -102,6 +119,8 @@ class _BuildInputs:
 
     residues_value: Any
     residues_from_spec: bool
+    chains_value: Optional[List[Dict[str, Any]]]
+    chains_from_spec: bool
     spec_path: Optional[str]
     output: Any
     cap: int
@@ -111,6 +130,13 @@ class _BuildInputs:
     manifest_path: Optional[str]
     residue_files: List[str]
     validation_enabled: bool
+    rotamers: Optional[Dict[int, Tuple[float, ...]]]
+    rotamers_path: Optional[str]
+    format_explicit: Optional[str]
+    ccd_cache: Optional[str]
+    ccd_offline: bool
+    models: int
+    spacing: float
 
 
 # ---------------------------------------------------------------------------
@@ -332,10 +358,24 @@ def _dedupe_residue_paths(items: Sequence[str]) -> List[str]:
 # ---------------------------------------------------------------------------
 
 
-def _load_catalog(residue_files: Optional[Sequence[str]]) -> ResidueCatalog:
+def _load_catalog(
+    residue_files: Optional[Sequence[str]],
+    ccd_cache: Optional[str] = None,
+    ccd_offline: bool = False,
+) -> ResidueCatalog:
     paths = _dedupe_residue_paths(list(residue_files or []))
+    if ccd_cache is not None and (
+        not isinstance(ccd_cache, str) or not ccd_cache.strip()
+    ):
+        raise CLIError("CCD cache path must not be empty")
+    try:
+        provider = CCDProvider(
+            cache_dir=ccd_cache, offline=bool(ccd_offline)
+        )
+    except (OSError, TypeError, ValueError) as exc:
+        raise CLIError("invalid CCD options: {}".format(exc)) from exc
     if not paths:
-        return ResidueCatalog.default()
+        return ResidueCatalog(ccd_provider=provider)
     for path in paths:
         if not isinstance(path, str) or not path.strip():
             raise CLIError("residue file path must not be empty")
@@ -344,7 +384,7 @@ def _load_catalog(residue_files: Optional[Sequence[str]]) -> ResidueCatalog:
         if not os.path.isfile(path):
             raise CLIError("residue file is not a regular file: '{}'".format(path))
     try:
-        return ResidueCatalog.from_files(paths)
+        return ResidueCatalog.from_files(paths, ccd_provider=provider)
     except (OSError, ValueError, TypeError, KeyError) as exc:
         raise CLIError(
             "failed to load residue file(s) {}: {}".format(
@@ -353,19 +393,94 @@ def _load_catalog(residue_files: Optional[Sequence[str]]) -> ResidueCatalog:
         ) from exc
 
 
-def _parse_pdb_structure(path: str) -> Any:
+def _catalog_for_command(
+    args: argparse.Namespace,
+    residue_files: Optional[Sequence[str]],
+    *,
+    force_ccd: bool = False,
+) -> ResidueCatalog:
+    ccd_cache = getattr(args, "ccd_cache", None)
+    ccd_offline = bool(getattr(args, "ccd_offline", False))
+    if force_ccd or ccd_cache is not None or ccd_offline:
+        return _load_catalog(
+            residue_files, ccd_cache=ccd_cache, ccd_offline=ccd_offline
+        )
+    return _load_catalog(residue_files)
+
+
+def _parse_structure_input(
+    path: str,
+    *,
+    format_override: Optional[str] = None,
+    hint: Optional[str] = None,
+) -> Any:
     if not path or not str(path).strip():
         raise CLIError("PDB input path must not be empty")
-    if not os.path.exists(path):
-        raise CLIError("input PDB file not found: '{}'".format(path))
-    if not os.path.isfile(path):
-        raise CLIError("input PDB path is not a regular file: '{}'".format(path))
-    parser = Bio.PDB.PDBParser(QUIET=True)
     try:
-        structure = parser.get_structure("input", path)
-    except Exception as exc:  # Bio.PDB raises construction errors, not just OSError
-        raise CLIError("could not parse PDB file '{}': {}".format(path, exc)) from exc
-    return structure
+        canonical = _io.format_from_path(str(path), explicit=format_override)
+    except ValueError as exc:
+        message = str(exc)
+        if hint:
+            message += " ({})".format(hint)
+        raise CLIError(message) from exc
+    description = _io.structure_format_description(canonical)
+    if not os.path.exists(path):
+        raise CLIError("input {} file not found: '{}'".format(description, path))
+    if not os.path.isfile(path):
+        raise CLIError(
+            "input {} path is not a regular file: '{}'".format(description, path)
+        )
+    try:
+        return _io.parse_structure(str(path), format=canonical)
+    except (OSError, ValueError) as exc:
+        detail = exc.__cause__ if exc.__cause__ is not None else exc
+        raise CLIError(
+            "could not parse {} file '{}': {}".format(
+                description, path, detail
+            )
+        ) from exc
+
+
+def _parse_pdb_structure(path: str) -> Any:
+    return _parse_structure_input(path)
+
+
+def _serialize_structure(
+    structure: Any,
+    output_format: str,
+    header_lines: Optional[Sequence[str]] = None,
+) -> str:
+    try:
+        return _io.structure_to_text(
+            structure, output_format, header_lines=header_lines
+        )
+    except ValueError as exc:
+        description = _io.structure_format_description(output_format)
+        raise CLIError(
+            "could not serialize {} output: {}".format(description, exc)
+        ) from exc
+
+
+def _resolve_output_format(
+    output: Any, explicit: Optional[str]
+) -> str:
+    if explicit is not None:
+        return explicit
+    suffix = os.path.splitext(str(output))[1].lower()
+    if suffix in (".cif", ".mmcif"):
+        return "mmcif"
+    return "pdb"
+
+
+def _capped_sequence_tokens(api_sequence: Any, cap: int) -> List[str]:
+    residues = list(api_sequence)
+    if cap == 1:
+        return ["ACE"] + residues + ["NME"]
+    if cap == 2:
+        return ["ACE"] + residues
+    if cap == 3:
+        return residues + ["NME"]
+    return residues
 
 
 def _structure_to_pdb_text(structure: Any) -> str:
@@ -440,6 +555,11 @@ def _check_build_path_collisions(inputs: _BuildInputs) -> None:
         if inputs.spec_path is not None
         else None
     )
+    rotamers_id = (
+        _path_identity(inputs.rotamers_path)
+        if inputs.rotamers_path is not None
+        else None
+    )
     residue_ids = [
         (path, _path_identity(path)) for path in inputs.residue_files
     ]
@@ -478,6 +598,21 @@ def _check_build_path_collisions(inputs: _BuildInputs) -> None:
                 "manifest path '{}' and --residue-file '{}' refer to the same "
                 "file (path collision); refusing to overwrite an input file".format(
                     inputs.manifest_path, residue_path
+                )
+            )
+    if rotamers_id is not None:
+        if output_id == rotamers_id:
+            raise CLIError(
+                "output path '{}' and --rotamers file '{}' refer to the same "
+                "file (path collision); refusing to overwrite an input file".format(
+                    inputs.output, inputs.rotamers_path
+                )
+            )
+        if manifest_id is not None and manifest_id == rotamers_id:
+            raise CLIError(
+                "manifest path '{}' and --rotamers file '{}' refer to the same "
+                "file (path collision); refusing to overwrite an input file".format(
+                    inputs.manifest_path, inputs.rotamers_path
                 )
             )
 
@@ -556,10 +691,23 @@ def _resolve_known_token(
                 " (custom residues must be defined in a file passed with "
                 "--residue-file)"
             )
+        if token.startswith(_CCD_PREFIX):
+            message += (
+                " (CCD keys use 'ccd:<ID>' with a 3-character component ID; "
+                "use --ccd-cache/--ccd-offline for cached or offline access)"
+            )
         raise CLIError(message) from exc
+    except OSError as exc:
+        raise CLIError(
+            "{}invalid residue token {!r} at position {}: {}".format(
+                prefix, token, position + 1, exc
+            )
+        ) from exc
 
     if _is_custom_key(catalog, token):
         kind_label = "custom"
+    elif token.startswith(_CCD_PREFIX):
+        kind_label = "ccd"
     elif _is_alias_key(catalog, token):
         kind_label = "alias"
     elif _is_library_key(catalog, token):
@@ -617,11 +765,14 @@ def _resolve_known_token(
         method = spec.method
         if method is None and kind_label == "custom":
             method = "custom"
+        resolved_key = token
+        if kind_label == "ccd":
+            resolved_key = getattr(spec, "key", None) or token
         return _ResidueInfo(
             position=position,
             input_key=token,
             kind=kind_label,
-            resolved_key=token,
+            resolved_key=resolved_key,
             pdb_name=spec.pdb_name,
             chirality=spec.chirality,
             parent=spec.parent,
@@ -673,12 +824,14 @@ def _parse_token(
             )
         )
     if token.startswith(_CCD_PREFIX):
-        raise CLIError(
-            "{}invalid residue token {!r} at position {}: the CCD residue provider "
-            "is not available in this version; use a built-in key such as "
-            "'S:phosphorylation' or define a custom residue with --residue-file "
-            "and use 'custom:<ID>'".format(prefix, token, position_1)
-        )
+        ccd_id = token[len(_CCD_PREFIX):]
+        if not ccd_id or not ccd_id.strip():
+            raise CLIError(
+                "{}invalid residue token {!r} at position {}: CCD residue keys "
+                "must include a component ID after 'ccd:' (use 'ccd:<ID>' such "
+                "as 'ccd:SEP')".format(prefix, token, position_1)
+            )
+        return _resolve_known_token(token, position, catalog, meta_index, prefix)
     if token.startswith(_CUSTOM_PREFIX):
         custom_id = token[len(_CUSTOM_PREFIX):]
         if not custom_id or not custom_id.strip():
@@ -703,8 +856,10 @@ def _parse_token(
         "{}invalid residue token {!r} at position {}: multi-letter tokens without "
         "':' are not residue keys; use single-letter standard codes, a built-in "
         "'parent:method' key (e.g. 'S:phosphorylation'), or 'custom:<ID>' for "
-        "custom residues (a bare letters-only string such as 'AKSK' is treated "
-        "as a legacy one-letter sequence)".format(prefix, token, position_1)
+        "custom residues, or 'ccd:<ID>' for a CCD component (a bare letters-only "
+        "string such as 'AKSK' is treated as a legacy one-letter sequence)".format(
+            prefix, token, position_1
+        )
     )
     message += _format_suggestions(suggestions)
     raise CLIError(message)
@@ -900,13 +1055,7 @@ def _is_non_finite_number(value: Any) -> bool:
         return True
 
 
-def _load_spec(path: str) -> Dict[str, Any]:
-    if not path or not str(path).strip():
-        raise CLIError("spec path must not be empty")
-    if not os.path.exists(path):
-        raise CLIError("spec file not found: '{}'".format(path))
-    if not os.path.isfile(path):
-        raise CLIError("spec path is not a regular file: '{}'".format(path))
+def _load_strict_json_document(path: str, what: str) -> Any:
     try:
         with open(path, "r", encoding="utf-8") as handle:
             data = json.load(
@@ -916,20 +1065,171 @@ def _load_spec(path: str) -> Dict[str, Any]:
                 parse_float=_strict_json_float,
             )
     except json.JSONDecodeError as exc:
-        raise CLIError("invalid JSON in spec file '{}': {}".format(path, exc)) from exc
+        raise CLIError(
+            "invalid JSON in {} '{}': {}".format(what, path, exc)
+        ) from exc
     except UnicodeDecodeError as exc:
-        raise CLIError("invalid UTF-8 in spec file '{}': {}".format(path, exc)) from exc
+        raise CLIError(
+            "invalid UTF-8 in {} '{}': {}".format(what, path, exc)
+        ) from exc
     except _StrictJSONError as exc:
-        raise CLIError("invalid spec file '{}': {}".format(path, exc)) from exc
+        raise CLIError(
+            "invalid {} '{}': {}".format(what, path, exc)
+        ) from exc
     except OSError as exc:
-        raise CLIError("could not read spec file '{}': {}".format(path, exc)) from exc
+        raise CLIError(
+            "could not read {} '{}': {}".format(what, path, exc)
+        ) from exc
     non_finite = _find_non_finite_json(data)
     if non_finite is not None:
         raise CLIError(
-            "invalid spec file '{}': non-finite number '{}' is not allowed".format(
-                path, non_finite
+            "invalid {} '{}': non-finite number '{}' is not allowed".format(
+                what, path, non_finite
             )
         )
+    return data
+
+
+def _validate_rotamers_mapping_value(value: Any, label: str) -> Dict[
+    int, Tuple[float, ...]
+]:
+    if not isinstance(value, dict):
+        raise CLIError(
+            "{} must be a JSON object mapping residue index strings to "
+            "lists of finite numbers".format(label)
+        )
+    normalized: Dict[int, Tuple[float, ...]] = {}
+    for raw_key, raw_angles in value.items():
+        if not isinstance(raw_key, str) or not _ROTAMER_KEY_RE.fullmatch(raw_key):
+            raise CLIError(
+                "{} has invalid residue index key {!r}: keys must be "
+                "canonical non-negative integer strings such as '0' or "
+                "'2'".format(label, raw_key)
+            )
+        index = int(raw_key)
+        if not isinstance(raw_angles, list):
+            raise CLIError(
+                "{0}[{1!r}] must be a list of finite numbers, got {2}".format(
+                    label, raw_key, type(raw_angles).__name__
+                )
+            )
+        angles: List[float] = []
+        for angle_index, angle in enumerate(raw_angles):
+            if isinstance(angle, bool) or not isinstance(angle, numbers.Real):
+                raise CLIError(
+                    "{}[{!r}][{}] must be a finite number, got {}".format(
+                        label,
+                        raw_key,
+                        angle_index,
+                        type(angle).__name__,
+                    )
+                )
+            try:
+                numeric = float(angle)
+            except (TypeError, ValueError, OverflowError):
+                raise CLIError(
+                    "{}[{!r}][{}] must be a finite number".format(
+                        label, raw_key, angle_index
+                    )
+                ) from None
+            if not math.isfinite(numeric):
+                raise CLIError(
+                    "{}[{!r}][{}] must be a finite number".format(
+                        label, raw_key, angle_index
+                    )
+                )
+            angles.append(numeric)
+        normalized[index] = tuple(angles)
+    return normalized
+
+
+def _load_rotamers_file(path: str) -> Dict[int, Tuple[float, ...]]:
+    if not path or not str(path).strip():
+        raise CLIError("rotamers file path must not be empty")
+    if not os.path.exists(path):
+        raise CLIError("rotamers file not found: '{}'".format(path))
+    if not os.path.isfile(path):
+        raise CLIError(
+            "rotamers path is not a regular file: '{}'".format(path)
+        )
+    data = _load_strict_json_document(path, "rotamers file")
+    if not isinstance(data, dict):
+        raise CLIError(
+            "rotamers file '{}' must contain a JSON object".format(path)
+        )
+    try:
+        return _validate_rotamers_mapping_value(data, "rotamers")
+    except CLIError as exc:
+        raise CLIError(
+            "invalid rotamers file '{}': {}".format(path, exc)
+        ) from exc
+
+
+def _rotamers_to_manifest(
+    rotamers: Optional[Dict[int, Sequence[float]]]
+) -> Optional[Dict[str, List[float]]]:
+    if rotamers is None:
+        return None
+    return {
+        str(index): [float(angle) for angle in values]
+        for index, values in sorted(rotamers.items())
+    }
+
+
+def _validate_spec_secondary_structure(
+    secondary: Any, path: str, field_label: str
+) -> None:
+    if not isinstance(secondary, (str, list)):
+        raise CLIError(
+            "spec file '{}': {} must be a preset string or a list of "
+            "preset strings and/or [phi, psi_im1] pairs".format(
+                path, field_label
+            )
+        )
+    if isinstance(secondary, list):
+        for index, entry in enumerate(secondary):
+            if isinstance(entry, (list, tuple)) and len(entry) == 2:
+                for slot, part in enumerate(entry):
+                    if _is_non_finite_number(part):
+                        raise CLIError(
+                            "spec file '{}': {}[{}] pair value at slot {} "
+                            "must be finite".format(
+                                path, field_label, index, slot
+                            )
+                        )
+
+
+def _validate_spec_chain_id(value: Any, path: str, index: int) -> str:
+    if not isinstance(value, str):
+        raise CLIError(
+            "spec file '{}': 'chains[{}]['chain_id']' must be a "
+            "one-character string, got {}".format(
+                path, index, type(value).__name__
+            )
+        )
+    if (
+        len(value) != 1
+        or value.isspace()
+        or not value.isprintable()
+        or ord(value) > 127
+    ):
+        raise CLIError(
+            "spec file '{}': 'chains[{}]['chain_id']' must be a single "
+            "non-whitespace printable ASCII character, got {!r}".format(
+                path, index, value
+            )
+        )
+    return value
+
+
+def _load_spec(path: str) -> Dict[str, Any]:
+    if not path or not str(path).strip():
+        raise CLIError("spec path must not be empty")
+    if not os.path.exists(path):
+        raise CLIError("spec file not found: '{}'".format(path))
+    if not os.path.isfile(path):
+        raise CLIError("spec path is not a regular file: '{}'".format(path))
+    data = _load_strict_json_document(path, "spec file")
     if not isinstance(data, dict):
         raise CLIError("spec file '{}' must contain a JSON object".format(path))
 
@@ -957,44 +1257,155 @@ def _load_spec(path: str) -> Dict[str, Any]:
                 path, version
             )
         )
-    if "residues" not in data:
-        raise CLIError("spec file '{}': missing required field 'residues'".format(path))
-    residues = data["residues"]
-    if not isinstance(residues, (str, list)):
-        raise CLIError(
-            "spec file '{}': 'residues' must be a string or a list of residue "
-            "tokens".format(path)
-        )
-    spec: Dict[str, Any] = {"schema_version": 1, "residues": residues}
 
-    if "cap" in data:
-        cap = data["cap"]
-        if isinstance(cap, bool) or not isinstance(cap, int) or cap not in (0, 1, 2, 3):
-            raise CLIError(
-                "spec file '{}': 'cap' must be an integer in 0..3, got {!r}".format(
-                    path, cap
+    has_residues = "residues" in data
+    has_chains = "chains" in data
+    if has_residues and has_chains:
+        raise CLIError(
+            "spec file '{}': 'residues' and 'chains' are mutually exclusive; "
+            "provide only one".format(path)
+        )
+    if not has_residues and not has_chains:
+        raise CLIError(
+            "spec file '{}': missing required field 'residues' (or 'chains' "
+            "for multi-chain builds)".format(path)
+        )
+
+    spec: Dict[str, Any] = {"schema_version": 1}
+    if has_chains:
+        for field in ("secondary_structure", "cap", "rotamers"):
+            if field in data:
+                raise CLIError(
+                    "spec file '{}': '{}' cannot be combined with 'chains'; "
+                    "set it inside each chain mapping".format(path, field)
                 )
-            )
-        spec["cap"] = cap
-    if "secondary_structure" in data:
-        secondary = data["secondary_structure"]
-        if not isinstance(secondary, (str, list)):
+        chains_value = data["chains"]
+        if not isinstance(chains_value, list) or not chains_value:
             raise CLIError(
-                "spec file '{}': 'secondary_structure' must be a preset string or "
-                "a list of preset strings and/or [phi, psi_im1] pairs".format(path)
+                "spec file '{}': 'chains' must be a non-empty list of chain "
+                "mappings".format(path)
             )
-        if isinstance(secondary, list):
-            for index, entry in enumerate(secondary):
-                if isinstance(entry, (list, tuple)) and len(entry) == 2:
-                    for slot, part in enumerate(entry):
-                        if _is_non_finite_number(part):
-                            raise CLIError(
-                                "spec file '{}': 'secondary_structure[{}]' pair "
-                                "value at slot {} must be finite".format(
-                                    path, index, slot
-                                )
-                            )
-        spec["secondary_structure"] = secondary
+        chains: List[Dict[str, Any]] = []
+        seen_ids: set = set()
+        for index, entry in enumerate(chains_value):
+            if not isinstance(entry, dict):
+                raise CLIError(
+                    "spec file '{}': 'chains[{}]' must be a JSON object "
+                    "(mapping)".format(path, index)
+                )
+            chain_unknown = sorted(
+                key
+                for key in entry.keys()
+                if not isinstance(key, str) or key not in _CHAIN_SPEC_KEYS
+            )
+            if chain_unknown:
+                raise CLIError(
+                    "spec file '{}': 'chains[{}]' has unknown field(s): {}; "
+                    "allowed fields: {}".format(
+                        path,
+                        index,
+                        ", ".join(repr(key) for key in chain_unknown),
+                        ", ".join(sorted(_CHAIN_SPEC_KEYS)),
+                    )
+                )
+            for required in ("chain_id", "residues"):
+                if required not in entry:
+                    raise CLIError(
+                        "spec file '{}': 'chains[{}]' is missing required "
+                        "field '{}'".format(path, index, required)
+                    )
+            chain_id = _validate_spec_chain_id(
+                entry["chain_id"], path, index
+            )
+            if chain_id in seen_ids:
+                raise CLIError(
+                    "spec file '{}': duplicate chain_id {!r} in 'chains' at "
+                    "index {}".format(path, chain_id, index)
+                )
+            seen_ids.add(chain_id)
+            chain_residues = entry["residues"]
+            if not isinstance(chain_residues, (str, list)):
+                raise CLIError(
+                    "spec file '{}': 'chains[{}]['residues']' must be a "
+                    "string or a list of residue tokens".format(path, index)
+                )
+            chain_spec: Dict[str, Any] = {
+                "chain_id": chain_id,
+                "residues": chain_residues,
+            }
+            if "secondary_structure" in entry:
+                chain_secondary = entry["secondary_structure"]
+                _validate_spec_secondary_structure(
+                    chain_secondary,
+                    path,
+                    "'chains[{}]['secondary_structure']'".format(index),
+                )
+                chain_spec["secondary_structure"] = chain_secondary
+            if "cap" in entry:
+                chain_cap = entry["cap"]
+                if (
+                    isinstance(chain_cap, bool)
+                    or not isinstance(chain_cap, int)
+                    or chain_cap not in (0, 1, 2, 3)
+                ):
+                    raise CLIError(
+                        "spec file '{}': 'chains[{}]['cap']' must be an "
+                        "integer in 0..3, got {!r}".format(
+                            path, index, chain_cap
+                        )
+                    )
+                chain_spec["cap"] = chain_cap
+            if "rotamers" in entry:
+                try:
+                    chain_spec["rotamers"] = (
+                        _validate_rotamers_mapping_value(
+                            entry["rotamers"],
+                            "chains[{}]['rotamers']".format(index),
+                        )
+                    )
+                except CLIError as exc:
+                    raise CLIError(
+                        "spec file '{}': {}".format(path, exc)
+                    ) from exc
+            chains.append(chain_spec)
+        spec["chains"] = chains
+    else:
+        residues = data["residues"]
+        if not isinstance(residues, (str, list)):
+            raise CLIError(
+                "spec file '{}': 'residues' must be a string or a list of residue "
+                "tokens".format(path)
+            )
+        spec["residues"] = residues
+        if "cap" in data:
+            cap = data["cap"]
+            if (
+                isinstance(cap, bool)
+                or not isinstance(cap, int)
+                or cap not in (0, 1, 2, 3)
+            ):
+                raise CLIError(
+                    "spec file '{}': 'cap' must be an integer in 0..3, got {!r}".format(
+                        path, cap
+                    )
+                )
+            spec["cap"] = cap
+        if "secondary_structure" in data:
+            secondary = data["secondary_structure"]
+            _validate_spec_secondary_structure(
+                secondary, path, "'secondary_structure'"
+            )
+            spec["secondary_structure"] = secondary
+        if "rotamers" in data:
+            try:
+                spec["rotamers"] = _validate_rotamers_mapping_value(
+                    data["rotamers"], "rotamers"
+                )
+            except CLIError as exc:
+                raise CLIError(
+                    "spec file '{}': {}".format(path, exc)
+                ) from exc
+
     if "residue_files" in data:
         residue_files = data["residue_files"]
         if not isinstance(residue_files, list) or not all(
@@ -1022,6 +1433,57 @@ def _load_spec(path: str) -> Dict[str, Any]:
                 "spec file '{}': 'validate' must be true or false".format(path)
             )
         spec["validate"] = validate_flag
+    if "format" in data:
+        format_value = data["format"]
+        if not isinstance(format_value, str) or format_value not in _OUTPUT_FORMATS:
+            raise CLIError(
+                "spec file '{}': 'format' must be 'pdb' or 'mmcif', got {!r}".format(
+                    path, format_value
+                )
+            )
+        spec["format"] = format_value
+    if "models" in data:
+        models_value = data["models"]
+        if (
+            isinstance(models_value, bool)
+            or not isinstance(models_value, int)
+            or models_value < 1
+        ):
+            raise CLIError(
+                "spec file '{}': 'models' must be an integer >= 1, got {!r}".format(
+                    path, models_value
+                )
+            )
+        spec["models"] = models_value
+    if "spacing" in data:
+        spacing_value = data["spacing"]
+        if (
+            not is_finite_real_number(spacing_value)
+            or float(spacing_value) < 0.0
+        ):
+            raise CLIError(
+                "spec file '{}': 'spacing' must be a finite real number >= 0, "
+                "got {!r}".format(path, spacing_value)
+            )
+        spec["spacing"] = float(spacing_value)
+    if "ccd_cache" in data:
+        ccd_cache_value = data["ccd_cache"]
+        if not isinstance(ccd_cache_value, str) or not ccd_cache_value.strip():
+            raise CLIError(
+                "spec file '{}': 'ccd_cache' must be a non-empty string".format(
+                    path
+                )
+            )
+        spec["ccd_cache"] = ccd_cache_value
+    if "ccd_offline" in data:
+        ccd_offline_value = data["ccd_offline"]
+        if not isinstance(ccd_offline_value, bool):
+            raise CLIError(
+                "spec file '{}': 'ccd_offline' must be true or false".format(
+                    path
+                )
+            )
+        spec["ccd_offline"] = ccd_offline_value
     return spec
 
 
@@ -1035,12 +1497,31 @@ def _resolve_build_inputs(args: argparse.Namespace) -> _BuildInputs:
     if args.spec is not None:
         spec = _load_spec(args.spec)
 
-    residues_from_spec = spec is not None
-    if residues_from_spec:
+    chains_from_spec = spec is not None and "chains" in spec
+    if chains_from_spec:
+        for flag, value, field in (
+            ("--cap", args.cap, "cap"),
+            ("--ss/--secondary-structure", args.ss, "secondary_structure"),
+            ("--rotamers", args.rotamers, "rotamers"),
+        ):
+            if value is not None:
+                raise CLIError(
+                    "{} cannot be used with a spec file that defines "
+                    "'chains'; set '{}' on each chain instead".format(
+                        flag, field
+                    )
+                )
+
+    residues_from_spec = spec is not None and not chains_from_spec
+    chains_value: Optional[List[Dict[str, Any]]] = None
+    if chains_from_spec:
+        residues_value = None
+        chains_value = spec["chains"]
+    elif residues_from_spec:
         residues_value = spec["residues"]
     else:
         residues_value = args.sequence
-    if residues_value is None:
+    if residues_value is None and chains_value is None:
         raise CLIError("no sequence specified; use -s/--sequence or --spec")
 
     output = args.output
@@ -1049,13 +1530,13 @@ def _resolve_build_inputs(args: argparse.Namespace) -> _BuildInputs:
 
     cap = args.cap
     if cap is None:
-        cap = spec.get("cap", 0) if spec is not None else 0
+        cap = spec.get("cap", 0) if residues_from_spec else 0
 
     manifest_path = args.manifest
     if manifest_path is None and spec is not None:
         manifest_path = spec.get("manifest")
 
-    ss_from_spec = spec is not None and "secondary_structure" in spec
+    ss_from_spec = residues_from_spec and "secondary_structure" in spec
     ss_spec = spec.get("secondary_structure") if ss_from_spec else None
 
     residue_files: List[str] = []
@@ -1068,9 +1549,63 @@ def _resolve_build_inputs(args: argparse.Namespace) -> _BuildInputs:
     spec_validate = spec.get("validate", True) if spec is not None else True
     validation_enabled = (not args.no_validate) and bool(spec_validate)
 
+    models = (
+        args.models
+        if args.models is not None
+        else (spec.get("models", 1) if spec is not None else 1)
+    )
+    if (
+        isinstance(models, bool)
+        or not isinstance(models, int)
+        or models < 1
+    ):
+        raise CLIError("models must be an integer >= 1, got {!r}".format(models))
+    spacing = (
+        args.spacing
+        if args.spacing is not None
+        else (spec.get("spacing", 10.0) if spec is not None else 10.0)
+    )
+    if not is_finite_real_number(spacing) or float(spacing) < 0.0:
+        raise CLIError(
+            "spacing must be a finite real number >= 0, got {!r}".format(
+                spacing
+            )
+        )
+    spacing_value = float(spacing)
+
+    format_explicit = (
+        args.format
+        if args.format is not None
+        else (spec.get("format") if spec is not None else None)
+    )
+    ccd_cache = (
+        args.ccd_cache
+        if args.ccd_cache is not None
+        else (spec.get("ccd_cache") if spec is not None else None)
+    )
+    if ccd_cache is not None and (
+        not isinstance(ccd_cache, str) or not ccd_cache.strip()
+    ):
+        raise CLIError("CCD cache path must not be empty")
+    spec_ccd_offline = (
+        bool(spec.get("ccd_offline", False)) if spec is not None else False
+    )
+    ccd_offline = bool(args.ccd_offline) or spec_ccd_offline
+
+    rotamers: Optional[Dict[int, Tuple[float, ...]]] = None
+    rotamers_path: Optional[str] = None
+    if not chains_from_spec:
+        rotamers_path = args.rotamers
+        if args.rotamers is not None:
+            rotamers = _load_rotamers_file(args.rotamers)
+        elif spec is not None and "rotamers" in spec:
+            rotamers = spec["rotamers"]
+
     return _BuildInputs(
         residues_value=residues_value,
         residues_from_spec=residues_from_spec,
+        chains_value=chains_value,
+        chains_from_spec=chains_from_spec,
         spec_path=args.spec,
         output=output,
         cap=cap,
@@ -1080,6 +1615,13 @@ def _resolve_build_inputs(args: argparse.Namespace) -> _BuildInputs:
         manifest_path=manifest_path,
         residue_files=residue_files,
         validation_enabled=validation_enabled,
+        rotamers=rotamers,
+        rotamers_path=rotamers_path,
+        format_explicit=format_explicit,
+        ccd_cache=ccd_cache,
+        ccd_offline=ccd_offline,
+        models=models,
+        spacing=spacing_value,
     )
 
 
@@ -1125,6 +1667,34 @@ def _wrap_user_record(
     return lines
 
 
+def _format_map_entry(info: _ResidueInfo, position: int) -> str:
+    if info.kind == "alias":
+        equivalent = info.equivalent_to or info.resolved_key
+        return "{position}={token}({pdb},alias_of={equivalent})".format(
+            position=position,
+            token=info.input_key,
+            pdb=info.pdb_name,
+            equivalent=equivalent,
+        )
+    method = info.method
+    if method is None and info.kind == "custom":
+        method = "custom"
+    site_part = ",site={}".format(info.site) if info.site else ""
+    token = info.input_key
+    if info.kind == "ccd" and info.resolved_key:
+        token = info.resolved_key
+    return (
+        "{position}={token}({pdb},parent={parent},method={method}{site})".format(
+            position=position,
+            token=token,
+            pdb=info.pdb_name,
+            parent=info.parent,
+            method=method,
+            site=site_part,
+        )
+    )
+
+
 def _build_map_entries(token_infos: Sequence[_ResidueInfo], cap: int) -> List[str]:
     offset = 1 if cap in (1, 2) else 0
     entries = []
@@ -1132,31 +1702,7 @@ def _build_map_entries(token_infos: Sequence[_ResidueInfo], cap: int) -> List[st
         if info.kind == "standard":
             continue
         position = offset + info.position + 1
-        if info.kind == "alias":
-            equivalent = info.equivalent_to or info.resolved_key
-            entries.append(
-                "{position}={token}({pdb},alias_of={equivalent})".format(
-                    position=position,
-                    token=info.input_key,
-                    pdb=info.pdb_name,
-                    equivalent=equivalent,
-                )
-            )
-        else:
-            method = info.method
-            if method is None and info.kind == "custom":
-                method = "custom"
-            site_part = ",site={}".format(info.site) if info.site else ""
-            entries.append(
-                "{position}={token}({pdb},parent={parent},method={method}{site})".format(
-                    position=position,
-                    token=info.input_key,
-                    pdb=info.pdb_name,
-                    parent=info.parent,
-                    method=method,
-                    site=site_part,
-                )
-            )
+        entries.append(_format_map_entry(info, position))
     return entries
 
 
@@ -1193,6 +1739,42 @@ def _build_pdb_header(
     return "".join(lines)
 
 
+def _build_multi_chain_pdb_header(
+    chain_meta: Sequence[Dict[str, Any]], models: int
+) -> str:
+    timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    residues_parts = []
+    map_entries = []
+    for meta in chain_meta:
+        chain_id = meta["chain_id"]
+        capped = meta["capped_sequence"]
+        labels = "-".join(
+            "{}{}".format(index + 1, key) for index, key in enumerate(capped)
+        )
+        residues_parts.append("{}={}".format(chain_id, labels))
+        offset = 1 if meta["cap"] in (1, 2) else 0
+        for info in meta["token_infos"]:
+            if info.kind == "standard":
+                continue
+            position = offset + info.position + 1
+            map_entries.append(
+                "{}:{}".format(
+                    chain_id, _format_map_entry(info, position)
+                )
+            )
+    lines = _wrap_user_record(
+        "Residues", "; ".join(residues_parts), break_delimiters=("-", "; ")
+    )
+    if map_entries:
+        lines += _wrap_user_record(
+            "Map", "; ".join(map_entries), break_delimiters=("; ", ",")
+        )
+    if models > 1:
+        lines.append("USER  Models : {} \n".format(models))
+    lines.append("USER  generated at {} \n".format(timestamp))
+    return "".join(lines)
+
+
 def _manifest_residue_entry(info: _ResidueInfo) -> Dict[str, Any]:
     return {
         "position": info.position,
@@ -1209,44 +1791,187 @@ def _manifest_residue_entry(info: _ResidueInfo) -> Dict[str, Any]:
     }
 
 
-def _build_manifest(
+def _validation_payload(report: Any) -> Dict[str, Any]:
+    if report is None:
+        return {
+            "ok": None,
+            "errors": 0,
+            "warnings": 0,
+            "issues": [],
+        }
+    return {
+        "ok": bool(report.ok),
+        "errors": len(report.errors),
+        "warnings": len(report.warnings),
+        "issues": [_issue_to_dict(issue) for issue in report.issues],
+    }
+
+
+def _multi_validation_payload(
+    chain_reports: Sequence[Tuple[str, Any]]
+) -> Dict[str, Any]:
+    chains_payload = []
+    aggregated_issues = []
+    errors = 0
+    warnings = 0
+    all_ok = True
+    any_report = False
+    for chain_id, report in chain_reports:
+        if report is None:
+            chains_payload.append(
+                {
+                    "chain_id": chain_id,
+                    "ok": None,
+                    "errors": 0,
+                    "warnings": 0,
+                    "issues": [],
+                }
+            )
+            continue
+        any_report = True
+        issue_payloads = []
+        for issue in report.issues:
+            issue_payload = _issue_to_dict(issue)
+            issue_payloads.append(issue_payload)
+            aggregated = dict(issue_payload)
+            aggregated["chain_id"] = chain_id
+            aggregated_issues.append(aggregated)
+        chain_errors = len(report.errors)
+        chain_warnings = len(report.warnings)
+        errors += chain_errors
+        warnings += chain_warnings
+        all_ok = all_ok and bool(report.ok)
+        chains_payload.append(
+            {
+                "chain_id": chain_id,
+                "ok": bool(report.ok),
+                "errors": chain_errors,
+                "warnings": chain_warnings,
+                "issues": issue_payloads,
+            }
+        )
+    return {
+        "ok": all_ok if any_report else None,
+        "errors": errors,
+        "warnings": warnings,
+        "issues": aggregated_issues,
+        "chains": chains_payload,
+    }
+
+
+def _multi_validation_summary_text(
+    chain_reports: Sequence[Tuple[str, Any]]
+) -> str:
+    errors = sum(len(report.errors) for _, report in chain_reports)
+    warnings = sum(len(report.warnings) for _, report in chain_reports)
+    lines = [
+        "Validation: {} error(s), {} warning(s) across {} chain(s).".format(
+            errors, warnings, len(chain_reports)
+        )
+    ]
+    for chain_id, report in chain_reports:
+        for issue in report.issues:
+            location = (
+                "residue {}".format(issue.residue_id)
+                if issue.residue_id is not None
+                else "structure"
+            )
+            detail = ""
+            if issue.value is not None and issue.expected is not None:
+                detail = " (value={:.3f}, expected={:.3f})".format(
+                    issue.value, issue.expected
+                )
+            lines.append(
+                "- [{}] {} @ chain {} {}: {}{}".format(
+                    issue.severity,
+                    issue.code,
+                    chain_id,
+                    location,
+                    issue.message,
+                    detail,
+                )
+            )
+    return "\n".join(lines)
+
+
+def _chain_manifest_entry(
+    chain_id: str,
+    parsed: _ParsedSequence,
+    token_infos: Sequence[_ResidueInfo],
+    cap: int,
+    ss_arg: Any,
+    rotamers: Optional[Dict[int, Sequence[float]]],
+) -> Dict[str, Any]:
+    return {
+        "chain_id": chain_id,
+        "input": parsed.input_value,
+        "cap": cap,
+        "secondary_structure": ss_arg,
+        "rotamers": _rotamers_to_manifest(rotamers),
+        "residues": [
+            _manifest_residue_entry(info) for info in token_infos
+        ],
+    }
+
+
+def _catalog_payload(catalog: Any) -> Dict[str, Any]:
+    try:
+        return catalog.catalog_info()
+    except Exception:
+        return {}
+
+
+def _build_single_manifest(
     parsed: _ParsedSequence,
     token_infos: Sequence[_ResidueInfo],
     inputs: _BuildInputs,
     ss_arg: Any,
     report: Any,
     catalog: Any,
+    output_format: str,
+    rotamers: Optional[Dict[int, Sequence[float]]],
+    chains_entry: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    if report is not None:
-        validation_payload = {
-            "ok": bool(report.ok),
-            "errors": len(report.errors),
-            "warnings": len(report.warnings),
-            "issues": [_issue_to_dict(issue) for issue in report.issues],
-        }
-    else:
-        validation_payload = {
-            "ok": None,
-            "errors": 0,
-            "warnings": 0,
-            "issues": [],
-        }
-    try:
-        catalog_payload = catalog.catalog_info()
-    except Exception:
-        catalog_payload = {}
-    residues_payload = [
-        _manifest_residue_entry(info) for info in token_infos
-    ]
-    return {
+    manifest = {
         "schema_version": 1,
         "tool_version": __version__,
         "input": parsed.input_value,
-        "residues": residues_payload,
+        "residues": [
+            _manifest_residue_entry(info) for info in token_infos
+        ],
         "cap": inputs.cap,
         "secondary_structure": ss_arg,
+        "rotamers": _rotamers_to_manifest(rotamers),
+        "models": inputs.models,
+        "spacing": inputs.spacing,
+        "format": output_format,
         "output": inputs.output,
-        "catalog": catalog_payload,
+        "catalog": _catalog_payload(catalog),
+        "validation": _validation_payload(report),
+    }
+    if chains_entry is not None:
+        manifest["chains"] = [chains_entry]
+    return manifest
+
+
+def _build_multi_manifest(
+    chain_entries: Sequence[Dict[str, Any]],
+    inputs: _BuildInputs,
+    validation_payload: Dict[str, Any],
+    catalog: Any,
+    output_format: str,
+) -> Dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "tool_version": __version__,
+        "input": [entry["input"] for entry in chain_entries],
+        "chains": list(chain_entries),
+        "rotamers": None,
+        "models": inputs.models,
+        "spacing": inputs.spacing,
+        "format": output_format,
+        "output": inputs.output,
+        "catalog": _catalog_payload(catalog),
         "validation": validation_payload,
     }
 
@@ -1258,19 +1983,19 @@ def _build_manifest(
 
 def _command_build(args: argparse.Namespace) -> int:
     inputs = _resolve_build_inputs(args)
-    catalog = _load_catalog(inputs.residue_files)
-    prefix = ""
-    if inputs.residues_from_spec and inputs.spec_path:
-        prefix = "spec file '{}': ".format(inputs.spec_path)
-    parsed = _parse_sequence_value(inputs.residues_value, catalog, prefix=prefix)
+    catalog = _load_catalog(
+        inputs.residue_files,
+        ccd_cache=inputs.ccd_cache,
+        ccd_offline=inputs.ccd_offline,
+    )
+    if inputs.chains_from_spec:
+        return _build_multi_chain_command(inputs, catalog)
+    return _build_single_chain_command(inputs, catalog)
 
-    if inputs.ss_cli is not None:
-        ss_arg = _parse_cli_ss(inputs.ss_cli, parsed.length)
-    elif inputs.ss_from_spec:
-        ss_arg = inputs.ss_spec
-    else:
-        ss_arg = "l"
 
+def _extract_output_settings(
+    inputs: _BuildInputs,
+) -> Tuple[Any, Optional[str], str]:
     output = inputs.output
     if output is None:
         raise CLIError(
@@ -1285,25 +2010,116 @@ def _command_build(args: argparse.Namespace) -> int:
     inputs.output = output
     inputs.manifest_path = manifest_path
     _check_build_path_collisions(inputs)
+    output_format = _resolve_output_format(
+        output, inputs.format_explicit
+    )
+    return output, manifest_path, output_format
 
-    try:
-        structure, capped_sequence = seq2pep(
-            parsed.api_sequence, inputs.cap, ss_arg, catalog=catalog
-        )
-    except ValueError as exc:
-        message = str(exc)
-        if message.startswith("secondary_structure") or message.startswith(
-            "ss must be"
-        ):
-            raise CLIError("invalid secondary_structure: {}".format(message)) from exc
-        raise CLIError(message) from exc
+
+def _build_single_chain_command(
+    inputs: _BuildInputs, catalog: Any
+) -> int:
+    prefix = ""
+    if inputs.residues_from_spec and inputs.spec_path:
+        prefix = "spec file '{}': ".format(inputs.spec_path)
+    parsed = _parse_sequence_value(inputs.residues_value, catalog, prefix=prefix)
+
+    if inputs.ss_cli is not None:
+        ss_arg = _parse_cli_ss(inputs.ss_cli, parsed.length)
+    elif inputs.ss_from_spec:
+        ss_arg = inputs.ss_spec
+    else:
+        ss_arg = "l"
+
+    rotamers_map = inputs.rotamers
+    if rotamers_map is not None:
+        try:
+            rotamers_map = validate_rotamer_mapping(
+                rotamers_map, parsed.api_sequence, catalog
+            )
+        except ValueError as exc:
+            if (
+                inputs.rotamers_path is None
+                and inputs.residues_from_spec
+                and inputs.spec_path
+            ):
+                raise CLIError(
+                    "spec file '{}': invalid rotamers: {}".format(
+                        inputs.spec_path, exc
+                    )
+                ) from exc
+            raise CLIError("invalid rotamers: {}".format(exc)) from exc
+
+    _extract_output_settings(inputs)
+    use_multi_chain = inputs.models > 1
+    capped_sequence = _capped_sequence_tokens(
+        parsed.api_sequence, inputs.cap
+    )
+    if use_multi_chain:
+        try:
+            structure = build_multi_chain(
+                [
+                    {
+                        "chain_id": "A",
+                        "sequence": parsed.api_sequence,
+                        "secondary_structure": ss_arg,
+                        "cap": inputs.cap,
+                        "rotamers": rotamers_map,
+                    }
+                ],
+                catalog=catalog,
+                spacing=inputs.spacing,
+                models=inputs.models,
+            )
+        except ValueError as exc:
+            message = str(exc)
+            single_prefix = (
+                "Invalid chain at index 0 (chain_id='A'): "
+            )
+            if message.startswith(single_prefix):
+                message = message[len(single_prefix):]
+            if message.startswith(
+                "secondary_structure"
+            ) or message.startswith("ss must be"):
+                raise CLIError(
+                    "invalid secondary_structure: {}".format(message)
+                ) from exc
+            raise CLIError(message) from exc
+    else:
+        try:
+            structure = build_peptide(
+                parsed.api_sequence,
+                secondary_structure=ss_arg,
+                cap=inputs.cap,
+                rotamers=rotamers_map,
+                catalog=catalog,
+            )
+        except ValueError as exc:
+            message = str(exc)
+            if message.startswith(
+                "secondary_structure"
+            ) or message.startswith("ss must be"):
+                raise CLIError(
+                    "invalid secondary_structure: {}".format(message)
+                ) from exc
+            raise CLIError(message) from exc
 
     report = None
     if inputs.validation_enabled:
         try:
-            report = validate_structure(
-                structure, sequence=parsed.api_sequence, catalog=catalog
-            )
+            if use_multi_chain:
+                report = validate_structure(
+                    structure,
+                    sequence=parsed.api_sequence,
+                    catalog=catalog,
+                    chain_id="A",
+                )
+            else:
+                report = validate_structure(
+                    structure,
+                    sequence=parsed.api_sequence,
+                    catalog=catalog,
+                )
         except ValueError as exc:
             raise CLIError("validation failed: {}".format(exc)) from exc
         if report.errors:
@@ -1320,15 +2136,57 @@ def _command_build(args: argparse.Namespace) -> int:
     if inputs.manifest_path is not None:
         _ensure_parent_dir(inputs.manifest_path, "manifest")
 
-    header = _build_pdb_header(
-        parsed.standard_only, capped_sequence, token_infos, inputs.cap
+    output_format = _resolve_output_format(
+        inputs.output, inputs.format_explicit
     )
-    pdb_text = header + _structure_to_pdb_text(structure)
-    _write_text_atomic(inputs.output, pdb_text, what="output")
+    header_lines = None
+    if output_format == "pdb":
+        if use_multi_chain:
+            header_text = _build_multi_chain_pdb_header(
+                [
+                    {
+                        "chain_id": "A",
+                        "capped_sequence": capped_sequence,
+                        "token_infos": token_infos,
+                        "cap": inputs.cap,
+                    }
+                ],
+                inputs.models,
+            )
+        else:
+            header_text = _build_pdb_header(
+                parsed.standard_only,
+                capped_sequence,
+                token_infos,
+                inputs.cap,
+            )
+        header_lines = header_text.splitlines()
+    output_text = _serialize_structure(
+        structure, output_format, header_lines=header_lines
+    )
+    _write_text_atomic(inputs.output, output_text, what="output")
 
     if inputs.manifest_path is not None:
-        manifest = _build_manifest(
-            parsed, token_infos, inputs, ss_arg, report, catalog
+        chains_entry = None
+        if use_multi_chain:
+            chains_entry = _chain_manifest_entry(
+                "A",
+                parsed,
+                token_infos,
+                inputs.cap,
+                ss_arg,
+                rotamers_map,
+            )
+        manifest = _build_single_manifest(
+            parsed,
+            token_infos,
+            inputs,
+            ss_arg,
+            report,
+            catalog,
+            output_format,
+            rotamers_map,
+            chains_entry=chains_entry,
         )
         manifest_text = (
             json.dumps(_json_safe(manifest), indent=2, allow_nan=False) + "\n"
@@ -1343,21 +2201,199 @@ def _command_build(args: argparse.Namespace) -> int:
         " ==> Peptide {} has been generated and saved to {}. \n ==> May you good day !".format(
             labels, inputs.output
         )
+        )
+    return 0
+
+
+def _build_multi_chain_command(
+    inputs: _BuildInputs, catalog: Any
+) -> int:
+    chains_meta: List[Dict[str, Any]] = []
+    chain_mappings: List[Dict[str, Any]] = []
+    for index, chain_spec in enumerate(inputs.chains_value or []):
+        chain_id = chain_spec["chain_id"]
+        chain_prefix = "spec file '{}': chains[{}] (chain_id={!r}): ".format(
+            inputs.spec_path, index, chain_id
+        )
+        parsed = _parse_sequence_value(
+            chain_spec["residues"], catalog, prefix=chain_prefix
+        )
+        ss_arg = chain_spec.get("secondary_structure", "l")
+        cap = chain_spec.get("cap", 0)
+        rotamers_map = chain_spec.get("rotamers")
+        if rotamers_map is not None:
+            try:
+                rotamers_map = validate_rotamer_mapping(
+                    rotamers_map, parsed.api_sequence, catalog
+                )
+            except ValueError as exc:
+                raise CLIError(
+                    "{}invalid rotamers: {}".format(chain_prefix, exc)
+                ) from exc
+        token_infos = parsed.tokens
+        if parsed.is_legacy and not token_infos:
+            token_infos = _legacy_residue_infos(
+                parsed.api_sequence, catalog, chain_prefix
+            )
+        capped_sequence = _capped_sequence_tokens(
+            parsed.api_sequence, cap
+        )
+        chains_meta.append(
+            {
+                "chain_id": chain_id,
+                "parsed": parsed,
+                "token_infos": token_infos,
+                "capped_sequence": capped_sequence,
+                "cap": cap,
+                "ss_arg": ss_arg,
+                "rotamers": rotamers_map,
+            }
+        )
+        chain_mappings.append(
+            {
+                "chain_id": chain_id,
+                "sequence": parsed.api_sequence,
+                "secondary_structure": ss_arg,
+                "cap": cap,
+                "rotamers": rotamers_map,
+            }
+        )
+
+    _extract_output_settings(inputs)
+    try:
+        structure = build_multi_chain(
+            chain_mappings,
+            catalog=catalog,
+            spacing=inputs.spacing,
+            models=inputs.models,
+        )
+    except ValueError as exc:
+        raise CLIError(str(exc)) from exc
+
+    chain_reports: List[Tuple[str, Any]] = []
+    if inputs.validation_enabled:
+        for meta in chains_meta:
+            try:
+                report = validate_structure(
+                    structure,
+                    sequence=meta["parsed"].api_sequence,
+                    catalog=catalog,
+                    chain_id=meta["chain_id"],
+                )
+            except ValueError as exc:
+                raise CLIError(
+                    "validation failed for chain {!r}: {}".format(
+                        meta["chain_id"], exc
+                    )
+                ) from exc
+            chain_reports.append((meta["chain_id"], report))
+        total_errors = sum(
+            len(report.errors) for _, report in chain_reports
+        )
+        total_warnings = sum(
+            len(report.warnings) for _, report in chain_reports
+        )
+        if total_errors:
+            print(
+                _multi_validation_summary_text(chain_reports),
+                file=sys.stderr,
+            )
+            return 1
+        if total_warnings:
+            print(
+                _multi_validation_summary_text(chain_reports),
+                file=sys.stderr,
+            )
+        validation_payload = _multi_validation_payload(chain_reports)
+    else:
+        validation_payload = _multi_validation_payload(
+            [(meta["chain_id"], None) for meta in chains_meta]
+        )
+
+    _ensure_parent_dir(inputs.output, "output")
+    if inputs.manifest_path is not None:
+        _ensure_parent_dir(inputs.manifest_path, "manifest")
+
+    output_format = _resolve_output_format(
+        inputs.output, inputs.format_explicit
+    )
+    header_lines = None
+    if output_format == "pdb":
+        header_text = _build_multi_chain_pdb_header(
+            [
+                {
+                    "chain_id": meta["chain_id"],
+                    "capped_sequence": meta["capped_sequence"],
+                    "token_infos": meta["token_infos"],
+                    "cap": meta["cap"],
+                }
+                for meta in chains_meta
+            ],
+            inputs.models,
+        )
+        header_lines = header_text.splitlines()
+    output_text = _serialize_structure(
+        structure, output_format, header_lines=header_lines
+    )
+    _write_text_atomic(inputs.output, output_text, what="output")
+
+    if inputs.manifest_path is not None:
+        chain_entries = [
+            _chain_manifest_entry(
+                meta["chain_id"],
+                meta["parsed"],
+                meta["token_infos"],
+                meta["cap"],
+                meta["ss_arg"],
+                meta["rotamers"],
+            )
+            for meta in chains_meta
+        ]
+        manifest = _build_multi_manifest(
+            chain_entries,
+            inputs,
+            validation_payload,
+            catalog,
+            output_format,
+        )
+        manifest_text = (
+            json.dumps(_json_safe(manifest), indent=2, allow_nan=False) + "\n"
+        )
+        _write_text_atomic(
+            inputs.manifest_path, manifest_text, what="manifest"
+        )
+
+    labels = "; ".join(
+        "{}:{}".format(
+            meta["chain_id"],
+            "-".join(
+                "{}{}".format(index + 1, key)
+                for index, key in enumerate(meta["capped_sequence"])
+            ),
+        )
+        for meta in chains_meta
+    )
+    print(
+        " ==> Peptide {} has been generated and saved to {}. \n ==> May you good day !".format(
+            labels, inputs.output
+        )
     )
     return 0
 
 
 def _modified_terminal_message(
-    structure: Any, catalog: Any, chain_id: str
+    structure: Any, catalog: Any, chain_id: str, terminus: str = "C"
 ) -> Optional[str]:
-    """Describe a refused append caused by a modified C-terminal residue."""
+    """Describe a refused append caused by a modified terminal residue."""
     try:
         chain = structure[0][chain_id]
     except (KeyError, IndexError, TypeError):
         return None
     if not getattr(chain, "child_list", None):
         return None
-    residue = chain.child_list[-1]
+    residue = (
+        chain.child_list[0] if terminus == "N" else chain.child_list[-1]
+    )
     if residue.id[0] != " ":
         return None
     name = residue.get_resname().strip()
@@ -1369,7 +2405,17 @@ def _modified_terminal_message(
     is_custom = isinstance(key, str) and key.startswith(_CUSTOM_PREFIX)
     if not is_custom and _call_or_none(catalog.is_custom_key, key):
         is_custom = True
-    kind = "custom" if is_custom else "library"
+    if isinstance(key, str) and key.startswith(_CCD_PREFIX):
+        kind = "CCD"
+    else:
+        kind = "custom" if is_custom else "library"
+    if terminus == "N":
+        return (
+            "cannot prepend to N-terminal modified residue {} ({} key {!r}, "
+            "parent {}): only the 20 standard amino acids can be extended; "
+            "replace the terminal residue with a standard amino acid or "
+            "extend a chain starting with one"
+        ).format(name, kind, key, parent if parent is not None else "unknown")
     return (
         "cannot append to C-terminal modified residue {} ({} key {!r}, parent {}): "
         "only the 20 standard amino acids can be extended; replace the terminal "
@@ -1378,9 +2424,11 @@ def _modified_terminal_message(
 
 
 def _check_append_output_collisions(
-    output: Any, residue_files: Optional[Sequence[str]]
+    output: Any,
+    residue_files: Optional[Sequence[str]],
+    rotamers_path: Optional[str] = None,
 ) -> None:
-    """Refuse append outputs that would overwrite a custom residue file."""
+    """Refuse append outputs that would overwrite input files."""
     if output is None or not str(output).strip():
         return
     output_id = _path_identity(output)
@@ -1394,11 +2442,29 @@ def _check_append_output_collisions(
                     output, residue_path
                 )
             )
+    if (
+        rotamers_path is not None
+        and isinstance(rotamers_path, str)
+        and rotamers_path.strip()
+        and output_id == _path_identity(rotamers_path)
+    ):
+        raise CLIError(
+            "output path '{}' and --rotamers file '{}' refer to the same file "
+            "(path collision); refusing to overwrite an input file".format(
+                output, rotamers_path
+            )
+        )
 
 
 def _command_append(args: argparse.Namespace) -> int:
-    _check_append_output_collisions(args.output, args.residue_file)
-    catalog = _load_catalog(args.residue_file)
+    _check_append_output_collisions(
+        args.output, args.residue_file, args.rotamers
+    )
+    catalog = _load_catalog(
+        args.residue_file,
+        ccd_cache=args.ccd_cache,
+        ccd_offline=bool(args.ccd_offline),
+    )
     parsed = _parse_sequence_value(args.sequence, catalog)
 
     if args.ss is not None:
@@ -1406,19 +2472,53 @@ def _command_append(args: argparse.Namespace) -> int:
     else:
         ss_arg = "l"
 
-    structure = _parse_pdb_structure(args.input)
+    rotamers_map = None
+    if args.rotamers is not None:
+        rotamers_map = _load_rotamers_file(args.rotamers)
+        try:
+            rotamers_map = validate_rotamer_mapping(
+                rotamers_map, parsed.api_sequence, catalog
+            )
+        except ValueError as exc:
+            raise CLIError("invalid rotamers: {}".format(exc)) from exc
+
+    output_format = _resolve_output_format(args.output, args.format)
+    structure = _parse_structure_input(
+        args.input,
+        hint="input format is inferred from the file suffix "
+        "(.pdb/.ent/.cif/.mmcif)",
+    )
+    header_lines = None
+    if output_format == "pdb" and args.preserve_header:
+        try:
+            header_lines = _io.read_pdb_header_lines(args.input)
+        except (OSError, ValueError) as exc:
+            raise CLIError(
+                "could not read input header lines: {}".format(exc)
+            ) from exc
     try:
-        append_residues(
-            structure,
-            parsed.api_sequence,
-            secondary_structure=ss_arg,
-            chain_id=args.chain,
-            preserve_oxt=args.preserve_oxt,
-            catalog=catalog,
-        )
+        with warnings.catch_warnings():
+            # Biopython's calc_dihedral warns (0/0) on exactly planar
+            # peptide geometry when placing OXT; the angle is still pi.
+            warnings.filterwarnings(
+                "ignore",
+                message="invalid value encountered in scalar divide",
+                category=RuntimeWarning,
+                module=r"Bio\.PDB\.vectors",
+            )
+            append_residues(
+                structure,
+                parsed.api_sequence,
+                secondary_structure=ss_arg,
+                rotamers=rotamers_map,
+                chain_id=args.chain,
+                preserve_oxt=args.preserve_oxt,
+                catalog=catalog,
+                terminus=args.terminus,
+            )
     except ValueError as exc:
         terminal_message = _modified_terminal_message(
-            structure, catalog, args.chain
+            structure, catalog, args.chain, terminus=args.terminus
         )
         if terminal_message is not None:
             raise CLIError(terminal_message) from exc
@@ -1437,8 +2537,10 @@ def _command_append(args: argparse.Namespace) -> int:
         if report.warnings:
             print(report.summary(), file=sys.stderr)
 
-    pdb_text = _structure_to_pdb_text(structure)
-    _write_text_atomic(args.output, pdb_text, what="output")
+    output_text = _serialize_structure(
+        structure, output_format, header_lines=header_lines
+    )
+    _write_text_atomic(args.output, output_text, what="output")
     print(
         "Appended {} residue(s) -> {}".format(parsed.length, args.output)
     )
@@ -1446,12 +2548,24 @@ def _command_append(args: argparse.Namespace) -> int:
 
 
 def _command_validate(args: argparse.Namespace) -> int:
-    catalog = _load_catalog(args.residue_file)
+    catalog = _load_catalog(
+        args.residue_file,
+        ccd_cache=args.ccd_cache,
+        ccd_offline=bool(args.ccd_offline),
+    )
     seq_arg = None
     if args.sequence is not None:
         parsed = _parse_sequence_value(args.sequence, catalog)
         seq_arg = parsed.api_sequence
-    structure = _parse_pdb_structure(args.input)
+    structure = _parse_structure_input(
+        args.input,
+        format_override=args.input_format,
+        hint=(
+            "use --input-format pdb|mmcif for other suffixes"
+            if args.input_format is None
+            else None
+        ),
+    )
     try:
         report = validate_structure(
             structure,
@@ -1654,7 +2768,9 @@ def _list_table(matched: Sequence[Dict[str, Any]]) -> str:
 def _command_list(args: argparse.Namespace) -> int:
     if args.search is not None and not str(args.search).strip():
         raise CLIError("--search text must not be empty")
-    catalog = _load_catalog(args.residue_file)
+    catalog = _catalog_for_command(
+        args, args.residue_file, force_ccd=False
+    )
     entries = list(catalog.list_modified_residues())
 
     filtered = args.parent is not None or args.method is not None or args.search is not None
@@ -1729,12 +2845,16 @@ def _command_show(args: argparse.Namespace) -> int:
     key = args.key
     if not key or not str(key).strip():
         raise CLIError("residue key must not be empty")
-    catalog = _load_catalog(args.residue_file)
+    catalog = _catalog_for_command(
+        args,
+        args.residue_file,
+        force_ccd=key.startswith(_CCD_PREFIX),
+    )
     disp = _sanitize_display
-    if key.startswith(_CCD_PREFIX):
+    if key.startswith(_CCD_PREFIX) and not key[len(_CCD_PREFIX):].strip():
         raise CLIError(
-            "the CCD residue provider is not available in this version; use a "
-            "built-in key or a custom residue defined with --residue-file"
+            "invalid residue key 'ccd:': CCD residue keys require a component "
+            "ID after 'ccd:' (e.g. 'ccd:SEP')"
         )
     if key.startswith(_CUSTOM_PREFIX) and len(key) == len(_CUSTOM_PREFIX):
         raise CLIError(
@@ -1745,6 +2865,21 @@ def _command_show(args: argparse.Namespace) -> int:
         resolved_kind, value = catalog.resolve_key(key)
     except ValueError as exc:
         suggestions = _safe_suggestions(catalog, key)
+        if key.startswith(_CCD_PREFIX):
+            detail = _catalog_error_detail(exc)
+            if suggestions:
+                message = "unknown residue key {!r}".format(key)
+                message += _format_suggestions(suggestions)
+            elif detail:
+                if key in detail:
+                    message = detail
+                else:
+                    message = "invalid residue key {!r}: {}".format(
+                        key, detail
+                    )
+            else:
+                message = "unknown residue key {!r}".format(key)
+            raise CLIError(message) from exc
         message = "unknown residue key {!r}".format(key)
         if suggestions:
             message += _format_suggestions(suggestions)
@@ -1900,8 +3035,16 @@ def _command_show(args: argparse.Namespace) -> int:
             return 0
         raise CLIError("no residue specification is available for key {!r}".format(key))
 
-    source = "custom" if is_custom else "builtin"
-    kind_label = "custom" if is_custom else "library"
+    is_ccd = (
+        isinstance(getattr(spec, "key", None), str)
+        and spec.key.startswith(_CCD_PREFIX)
+    )
+    if is_ccd:
+        source = "ccd"
+        kind_label = "ccd"
+    else:
+        source = "custom" if is_custom else "builtin"
+        kind_label = "custom" if is_custom else "library"
     method = spec.method
     if method is None and source == "custom":
         method = "custom"
@@ -1930,6 +3073,8 @@ def _command_show(args: argparse.Namespace) -> int:
         "provenance": provenance,
         "equivalent_to": spec.equivalent_to,
     }
+    if is_ccd:
+        payload["kind"] = "ccd"
     if args.json_output:
         print(json.dumps(_json_safe(payload), indent=2, allow_nan=False))
         return 0
@@ -1977,6 +3122,61 @@ def _command_show(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 
 
+def _positive_int_arg(text: str) -> int:
+    try:
+        value = int(text)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError(
+            "models must be an integer >= 1"
+        ) from None
+    if value < 1:
+        raise argparse.ArgumentTypeError("models must be an integer >= 1")
+    return value
+
+
+def _nonnegative_finite_float_arg(text: str) -> float:
+    try:
+        value = float(text)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError(
+            "spacing must be a finite real number >= 0"
+        ) from None
+    if not math.isfinite(value) or value < 0.0:
+        raise argparse.ArgumentTypeError(
+            "spacing must be a finite real number >= 0"
+        )
+    return value
+
+
+def _terminus_arg(text: str) -> str:
+    return str(text).strip().upper()
+
+
+def _add_ccd_arguments(parser: argparse.ArgumentParser, help_suffix: str = "") -> None:
+    parser.add_argument(
+        "--ccd-cache",
+        dest="ccd_cache",
+        default=None,
+        metavar="DIR",
+        help=(
+            "directory holding wwPDB CCD <ID>.cif cache files for 'ccd:<ID>' "
+            "residue keys (default: PEPTIDECONSTRUCTOR_CCD_CACHE or the user "
+            "cache directory; created only when a fetched CIF is written)"
+            + help_suffix
+        ),
+    )
+    parser.add_argument(
+        "--ccd-offline",
+        dest="ccd_offline",
+        action="store_true",
+        default=None,
+        help=(
+            "never access the network for 'ccd:<ID>' residues; missing cache "
+            "entries raise an error" + help_suffix
+        ),
+    )
+
+
 def _add_build_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "-s",
@@ -1986,7 +3186,9 @@ def _add_build_arguments(parser: argparse.ArgumentParser) -> None:
         metavar="SEQ",
         help=(
             "one-letter sequence (legacy) or comma/whitespace-separated residue "
-            "tokens such as 'A,S:phosphorylation,K' or 'A,custom:MYRES,K'"
+            "tokens such as 'A,S:phosphorylation,K', 'A,custom:MYRES,K' or "
+            "'A,ccd:SEP,K' (bare letters-only strings like 'SEP' remain the "
+            "legacy Ser-Glu-Pro sequence)"
         ),
     )
     parser.add_argument(
@@ -1995,7 +3197,11 @@ def _add_build_arguments(parser: argparse.ArgumentParser) -> None:
         dest="output",
         default=None,
         metavar="FILE",
-        help="output PDB file (may also be supplied by --spec)",
+        help=(
+            "output structure file, PDB by default or mmCIF when the suffix "
+            "is .cif/.mmcif or --format mmcif is given (may also be supplied "
+            "by --spec)"
+        ),
     )
     parser.add_argument(
         "-cap",
@@ -2051,15 +3257,61 @@ def _add_build_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="skip automatic structure validation before writing output",
     )
+    parser.add_argument(
+        "--rotamers",
+        dest="rotamers",
+        default=None,
+        metavar="FILE",
+        help=(
+            "JSON file mapping 0-based residue index strings (e.g. \"0\") to "
+            "lists of finite rotamer angles; overrides a spec 'rotamers' field"
+        ),
+    )
+    parser.add_argument(
+        "--format",
+        dest="format",
+        choices=list(_OUTPUT_FORMATS),
+        default=None,
+        help=(
+            "output structure format (pdb or mmcif); overrides the spec "
+            "'format' field and automatic .cif/.mmcif suffix inference"
+        ),
+    )
+    parser.add_argument(
+        "--models",
+        dest="models",
+        type=_positive_int_arg,
+        default=None,
+        metavar="N",
+        help=(
+            "number of models to write (integer >= 1, default 1; values > 1 "
+            "use the multi-model builder and may also come from spec 'models')"
+        ),
+    )
+    parser.add_argument(
+        "--spacing",
+        dest="spacing",
+        type=_nonnegative_finite_float_arg,
+        default=None,
+        metavar="ANGSTROM",
+        help=(
+            "gap in Angstrom between consecutive chains along +x when "
+            "multiple chains/models are built (finite real >= 0, default "
+            "10.0; may also come from spec 'spacing')"
+        ),
+    )
+    _add_ccd_arguments(parser)
 
 
 def _create_build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="PCcli",
         description=(
-            "Build a peptide PDB file. This is also the default command when "
-            "no subcommand is given, so legacy invocations such as "
-            "'PCcli -s AKSK -o out.pdb' keep working."
+            "Build a peptide structure (PDB or mmCIF) from a sequence or JSON "
+            "job spec, with optional custom/CCD residues, rotamers, capping "
+            "and multi-chain/multi-model specs. This is also the default "
+            "command when no subcommand is given, so legacy invocations such "
+            "as 'PCcli -s AKSK -o out.pdb' keep working."
         ),
     )
     _add_build_arguments(parser)
@@ -2069,25 +3321,31 @@ def _create_build_parser() -> argparse.ArgumentParser:
 def _add_append_parser(subparsers: Any) -> None:
     parser = subparsers.add_parser(
         "append",
-        help="append residues to the C-terminus of an existing PDB chain",
+        help="append or prepend residues to an existing PDB/mmCIF chain",
         description=(
-            "Append residues to the C-terminus of an existing PDB chain; the "
-            "existing terminal residue must be a standard amino acid."
+            "Append residues to the C-terminus (or prepend to the N-terminus "
+            "with --terminus N) of an existing PDB or mmCIF chain; the "
+            "existing terminal residue must be a standard amino acid. PDB "
+            "input header records are preserved by default for PDB output."
         ),
     )
     parser.add_argument(
-        "-i", "--input", dest="input", required=True, metavar="PDB",
-        help="existing PDB file to extend",
+        "-i", "--input", dest="input", required=True, metavar="INPUT",
+        help="existing PDB (.pdb/.ent) or mmCIF (.cif/.mmcif) file to extend",
     )
     parser.add_argument(
         "-o", "--output", dest="output", required=True, metavar="FILE",
-        help="output PDB file (may equal --input for an in-place update)",
+        help=(
+            "output structure file, PDB or mmCIF inferred from the suffix "
+            "unless --format is given (may equal --input for an in-place "
+            "update)"
+        ),
     )
     parser.add_argument(
         "-s", "--sequence", dest="sequence", required=True, metavar="SEQ",
         help=(
             "legacy one-letter sequence or comma/whitespace-separated residue "
-            "tokens to append"
+            "tokens (standard, library, alias, custom or ccd:<ID>) to add"
         ),
     )
     parser.add_argument(
@@ -2120,18 +3378,59 @@ def _add_append_parser(subparsers: Any) -> None:
         "--validate", dest="validate", action="store_true", default=False,
         help="validate the resulting structure before writing output",
     )
+    parser.add_argument(
+        "--rotamers", dest="rotamers", default=None, metavar="FILE",
+        help=(
+            "JSON file mapping 0-based appended residue index strings to "
+            "lists of finite rotamer angles"
+        ),
+    )
+    parser.add_argument(
+        "--format", dest="format", choices=list(_OUTPUT_FORMATS),
+        default=None,
+        help=(
+            "output structure format (pdb or mmcif); overrides .cif/.mmcif "
+            "suffix inference"
+        ),
+    )
+    parser.add_argument(
+        "--terminus", dest="terminus", type=_terminus_arg,
+        choices=list(_TERMINI), default="C",
+        help=(
+            "terminus to extend: C to append after the C terminus (default) "
+            "or N to prepend before the N terminus (case-insensitive)"
+        ),
+    )
+    header_group = parser.add_mutually_exclusive_group()
+    header_group.add_argument(
+        "--preserve-header", dest="preserve_header", action="store_true",
+        help=(
+            "preserve input PDB header/USER records verbatim in PDB output "
+            "(default; ignored for mmCIF output)"
+        ),
+    )
+    header_group.add_argument(
+        "--no-preserve-header", dest="preserve_header", action="store_false",
+        help="drop input PDB header/USER records from the output",
+    )
+    parser.set_defaults(preserve_header=True)
+    _add_ccd_arguments(parser)
 
 
 def _add_validate_parser(subparsers: Any) -> None:
     parser = subparsers.add_parser(
         "validate",
-        help="check geometry and stereochemistry of a PDB structure",
+        help="check geometry and stereochemistry of a PDB or mmCIF structure",
         description=(
-            "Validate backbone geometry, caps, chirality and clashes of a PDB "
-            "file. Errors exit 1; warnings exit 0 unless --fail-on-warnings."
+            "Validate backbone geometry, caps, chirality, side chains and "
+            "clashes of a PDB or mmCIF file. Errors exit 1; warnings exit 0 "
+            "unless --fail-on-warnings."
         ),
     )
-    parser.add_argument("input", metavar="INPUT", help="PDB file to validate")
+    parser.add_argument(
+        "input", metavar="INPUT",
+        help="PDB or mmCIF file to validate (format inferred from suffix)",
+    )
     parser.add_argument(
         "-s", "--sequence", dest="sequence", default=None, metavar="SEQ",
         help="expected uncapped sequence (legacy one-letter or token list)",
@@ -2156,6 +3455,15 @@ def _add_validate_parser(subparsers: Any) -> None:
         "--model", dest="model", type=int, default=0, metavar="MODEL",
         help="model index to validate (default 0)",
     )
+    parser.add_argument(
+        "--input-format", dest="input_format",
+        choices=list(_OUTPUT_FORMATS), default=None,
+        help=(
+            "explicit input structure format (pdb or mmcif); default is "
+            "inferred from the file suffix (.pdb/.ent/.cif/.mmcif)"
+        ),
+    )
+    _add_ccd_arguments(parser)
 
 
 def _add_list_parser(subparsers: Any) -> None:
@@ -2187,15 +3495,27 @@ def _add_list_parser(subparsers: Any) -> None:
         "--residue-file", dest="residue_file", action="append", default=None,
         metavar="FILE", help="JSON file defining custom residues (repeatable)",
     )
+    _add_ccd_arguments(
+        parser, help_suffix=" (accepted for CLI consistency; list does not resolve CCD components)"
+    )
 
 
 def _add_show_parser(subparsers: Any) -> None:
     parser = subparsers.add_parser(
         "show",
-        help="show details of one standard, library, alias or custom residue key",
-        description="Show definition details for a single residue key.",
+        help=(
+            "show details of one standard, library, alias, custom or CCD "
+            "residue key"
+        ),
+        description=(
+            "Show definition details for a single residue key (including "
+            "'ccd:<ID>' with --ccd-cache/--ccd-offline)."
+        ),
     )
-    parser.add_argument("key", metavar="KEY", help="residue key to inspect")
+    parser.add_argument(
+        "key", metavar="KEY",
+        help="residue key to inspect (e.g. A, S:phosphorylation, custom:MYRES, ccd:SEP)",
+    )
     parser.add_argument(
         "--json", dest="json_output", action="store_true",
         help="print a machine-readable JSON object only",
@@ -2204,6 +3524,7 @@ def _add_show_parser(subparsers: Any) -> None:
         "--residue-file", dest="residue_file", action="append", default=None,
         metavar="FILE", help="JSON file defining custom residues (repeatable)",
     )
+    _add_ccd_arguments(parser)
 
 
 def _create_root_parser() -> argparse.ArgumentParser:
@@ -2225,8 +3546,12 @@ def _create_root_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", metavar="COMMAND")
     build_parser = subparsers.add_parser(
         "build",
-        help="build a peptide PDB from a sequence or JSON job spec",
-        description="Build a peptide PDB file from a sequence or a JSON job spec.",
+        help="build a peptide structure (PDB/mmCIF) from a sequence or JSON job spec",
+        description=(
+            "Build a peptide PDB or mmCIF file from a sequence or a JSON job "
+            "spec (including multi-chain/multi-model specs and CCD/custom "
+            "residue keys)."
+        ),
     )
     _add_build_arguments(build_parser)
     _add_append_parser(subparsers)

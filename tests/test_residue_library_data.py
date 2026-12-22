@@ -515,7 +515,29 @@ def test_atom_spec_schema_refs_and_parent_prefix_preservation(catalog):
             parent_specs = [s for s in parent_specs if s["name"] != "NH1"]
             assert "NH1" not in {s["name"] for s in product["atoms"]}
         prefix = product["atoms"][: len(parent_specs)]
-        assert prefix == parent_specs, f"Parent atoms not preserved in {key}"
+        if product["parent"].upper() in {"D", "E"} and product["method"] in {
+            "methylation", "ethylation", "phosphorylation", "sulfation"
+        }:
+            # O-linked Asp/Glu products intentionally localize the carboxyl
+            # group (carbonyl 1.23 A, ester/anhydride C-O 1.35 A); every other
+            # parent spec field is still checked for exact preservation.
+            overrides = (
+                {"OD1": (1.23, 125.0), "OD2": (1.35, 112.0)}
+                if product["parent"].upper() == "D"
+                else {"OE1": (1.23, 125.0), "OE2": (1.35, 112.0)}
+            )
+            assert len(prefix) == len(parent_specs)
+            for parent_spec, product_spec in zip(parent_specs, prefix):
+                expected = dict(parent_spec)
+                if parent_spec["name"] in overrides:
+                    length, angle = overrides[parent_spec["name"]]
+                    expected["length"] = length
+                    expected["angle"] = angle
+                assert product_spec == expected, (
+                    f"Parent atom {parent_spec['name']} not preserved in {key}"
+                )
+        else:
+            assert prefix == parent_specs, f"Parent atoms not preserved in {key}"
         # Product atoms must be unique and include all parent atoms.
         product_names = [s["name"] for s in product["atoms"]]
         assert len(product_names) == len(set(product_names))
@@ -722,13 +744,27 @@ def test_known_chemistry_spot_checks(catalog, rebuilt_cache):
         site = product["site"]
         assert abs(_angle_deg(coords["O1"], coords["N1"], coords["O2"]) - 124.0) <= 0.5
         assert abs(_angle_deg(coords[site], coords["N1"], coords["O1"]) - 118.0) <= 0.5
-        # N1, O1, O2 must be coplanar with the aromatic site (dihedrals 0/180).
+        assert abs(_angle_deg(coords[site], coords["N1"], coords["O2"]) - 118.0) <= 0.5
+        # The nitro group N1/O1/O2 plus the aromatic site must remain locally
+        # planar; F/W/H nitro groups lie in the ring plane, while Tyr CE1 is
+        # twisted 45 deg about CE1-N1 to avoid the ortho-OH close contact.
         ring = [s["refs"] for s in new if s["name"] == "N1"][0]
-        for atom_name in ("O1", "O2"):
-            dih = _dihedral_deg(
-                coords[ring[0]], coords[ring[1]], coords[site], coords[atom_name]
-            )
-            assert min(abs(dih), abs(abs(dih) - 180.0), abs(360.0 - abs(dih))) <= 1.0
+        nitro_points = np.array([coords[name] for name in ("N1", "O1", "O2", site)])
+        centered = nitro_points - nitro_points.mean(axis=0)
+        assert np.linalg.svd(centered, compute_uv=False)[-1] <= 1e-3
+        ring_normal = np.cross(
+            coords[ring[1]] - coords[ring[0]], coords[site] - coords[ring[1]]
+        )
+        nitro_normal = np.cross(
+            coords["O1"] - coords["N1"], coords["O2"] - coords["N1"]
+        )
+        ring_normal = ring_normal / np.linalg.norm(ring_normal)
+        nitro_normal = nitro_normal / np.linalg.norm(nitro_normal)
+        plane_twist = math.degrees(
+            math.acos(min(1.0, abs(float(np.dot(ring_normal, nitro_normal)))))
+        )
+        expected_twist = 45.0 if product["parent"].upper() == "Y" else 0.0
+        assert abs(plane_twist - expected_twist) <= 0.5
 
     # Carbonyl/acyl-like groups have planar carbonyl geometry.
     for method, cname, oname in (

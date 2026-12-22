@@ -1,4 +1,4 @@
-"""``PeptideConstructor`` package for creating (DL-)peptide models in PDB format based on geometrical parameters.
+"""``PeptideConstructor`` package for creating (DL-)peptide models in PDB/mmCIF format based on geometrical parameters.
 Written by Charles Hahn. This package is based on Lun4m/PeptideBuilder.git and clauswilke/PeptideBuilder.git. 
 Python modules
 ----------------
@@ -12,6 +12,9 @@ The package consists of the following Python modules:
 * residue_spec
 * residue_library
 * residue_catalog
+* rotamers
+* ccd_provider
+* io
 
 Library constants (``PARENT_KEYS``, ``METHOD_KEYS``, ``PRODUCT_KEYS``,
 ``PARENT_RESIDUES``, ``MODIFICATION_METHODS``) are loaded lazily on first
@@ -22,7 +25,7 @@ file to exist.
 __version__ = "0.2.1"
 from .PeptideBuilder import *
 from .Geometry import *
-from .api import build_peptide, seq2pep
+from .api import build_multi_chain, build_peptide, seq2pep
 from .append import append_residue, append_residues
 from .residue_spec import AtomSpec, ResidueSpec, SpecGeo
 from .residue_library import (
@@ -60,6 +63,10 @@ def __getattr__(name):
         from importlib import import_module
 
         return import_module(".PCcli", __name__)
+    if name in ("CCDProvider", "CCDComponent"):
+        from . import ccd_provider
+
+        return getattr(ccd_provider, name)
     if name == "validate_structure":
         from .validation import validate_structure
 
