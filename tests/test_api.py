@@ -248,7 +248,7 @@ def test_per_residue_last_psi_is_carried_by_nme(cap):
 
 @pytest.mark.parametrize("cap", [0, 1])
 def test_rotamers_match_manual_input(cap):
-    values = [70.0, -170.0]
+    values = [70.0, -170.5]
     built = build_peptide("AV", cap=cap, rotamers={1: values})
 
     geos = capped_geometries("AV", cap)
@@ -263,17 +263,22 @@ def test_rotamers_match_manual_input(cap):
 
 
 def test_rotamers_accept_tuples():
-    from_list = build_peptide("AV", rotamers={1: [70.0, -170.0]})
-    from_tuple = build_peptide("AV", rotamers={1: (70.0, -170.0)})
+    from_list = build_peptide("AV", rotamers={1: [70.0, -170.5]})
+    from_tuple = build_peptide("AV", rotamers={1: (70.0, -170.5)})
 
     assert_structures_identical(from_list, from_tuple)
 
 
 def test_rotamers_change_the_structure():
     default = build_peptide("AV")
-    rotated = build_peptide("AV", rotamers={1: [70.0, -170.0]})
+    rotated = build_peptide("AV", rotamers={1: [70.0, -170.5]})
 
     assert not structures_identical(default, rotated)
+
+
+def test_rotamers_reject_inconsistent_shared_axis_values():
+    with pytest.raises(ValueError):
+        build_peptide("AV", rotamers={1: [70.0, -170.0]})
 
 
 @pytest.mark.parametrize("rotamers", [{2: [10.0]}, {-1: [10.0]}])

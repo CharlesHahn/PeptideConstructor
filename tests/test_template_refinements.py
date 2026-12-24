@@ -314,25 +314,25 @@ def test_other_template_torsion_and_angle_refinements(catalog):
             coords = check_clearance(key)
             assert _distance(coords, "O1", "CE") >= 2.5
 
-    # Asn/Gln imide acyl products: anchor C-N-C angle 128 deg, O1 at 180 deg.
+    # Asn/Gln imide acyl products: anchor C-N-C angle 130 deg, O1 at 180 deg.
     for parent_key in ("N", "Q", "n", "q"):
         for method in ("formylation", "acetylation", "carbamoylation", "malonylation"):
             key = f"{parent_key}:{method}"
             product = catalog["products"][key]
             specs = _specs_by_name(product)
-            assert specs["C1"]["angle"] == pytest.approx(128.0, abs=1e-9)
+            assert specs["C1"]["angle"] == pytest.approx(130.0, abs=1e-9)
             assert abs(specs["O1"]["dihedral"]) == pytest.approx(180.0, abs=1e-6)
             coords = check_clearance(key)
             parent_oxygen = "OD1" if parent_key.upper() == "N" else "OE1"
             assert _distance(coords, "O1", parent_oxygen) >= 2.5
 
-    # Arg NH1 acyl products: anchor angle 130 deg, O1 at 180 deg.
+    # Arg NH1 acyl products: anchor angle 132 deg, O1 at 180 deg.
     for parent_key in ("R", "r"):
         for method in ("formylation", "acetylation", "carbamoylation"):
             key = f"{parent_key}:{method}"
             product = catalog["products"][key]
             specs = _specs_by_name(product)
-            assert specs["C1"]["angle"] == pytest.approx(130.0, abs=1e-9)
+            assert specs["C1"]["angle"] == pytest.approx(132.0, abs=1e-9)
             assert abs(specs["O1"]["dihedral"]) == pytest.approx(180.0, abs=1e-6)
             coords = check_clearance(key)
             assert _distance(coords, "O1", "NH2") >= 2.5
@@ -391,7 +391,7 @@ def test_tyr_nitration_nitro_twist_and_local_planarity(catalog):
 
 
 def test_global_nonbonded_heavy_atom_contacts(catalog):
-    """All nonbonded contacts involving new/modified atoms are >= 2.5 A."""
+    """All nonbonded heavy-atom contacts are >= 2.5 A after the Leu fix."""
     global_min = float("inf")
     min_modified = float("inf")
     residual = []
@@ -416,8 +416,8 @@ def test_global_nonbonded_heavy_atom_contacts(catalog):
             if dist < 2.5:
                 residual.append((key, dist, a, b))
     assert min_modified >= 2.5
-    assert global_min >= 2.45
-    # The only remaining <2.5 A contacts are the pre-existing intramolecular
-    # Leu parent N...CD2 contact inherited by the five L-Leu C-H products.
-    assert all(a == "N" and b == "CD2" for _, _, a, b in residual)
-    assert len(residual) == 10
+    # The former parent-inherited Leu N...CD2 contact is relieved to
+    # ~3.50 A, so no nonbonded contact remains below 2.5 A.  The global
+    # minimum is now the CCD-reference Y:sulfation CZ...O2 1-4 contact.
+    assert global_min == pytest.approx(2.6237, abs=1e-3)
+    assert residual == []

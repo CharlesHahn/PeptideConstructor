@@ -1271,8 +1271,8 @@ def test_build_validate_append_and_pdbio_roundtrip_with_ccd_catalog(
         "ccd:SEP"
     ]
 
-    # In-memory marker recognition works without resolving through a fresh
-    # catalog, and sequence=None never calls the provider.
+    # In-memory marker recognition works without calling provider.resolve_spec
+    # (the fresh catalog lazily recognizes the cached SEP.cif instead).
     marker_catalog = ResidueCatalog(ccd_provider=provider)
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(
@@ -1286,22 +1286,41 @@ def test_build_validate_append_and_pdbio_roundtrip_with_ccd_catalog(
             structure, catalog=marker_catalog
         )
         assert marker_report.ok
-        assert marker_catalog.catalog_info()["ccd"]["resolved_count"] == 0
+        assert marker_catalog.catalog_info()["ccd"]["resolved_ids"] == [
+            "SEP"
+        ]
 
 
-def test_catalog_spec_for_pdb_name_never_fetches_and_uses_resolved_specs(
+def test_catalog_spec_for_pdb_name_never_fetches_and_uses_cached_specs(
     provider,
 ):
     catalog = ResidueCatalog(ccd_provider=provider)
 
-    def fail_resolve(*args, **kwargs):
-        raise AssertionError("spec_for_pdb_name must not trigger CCD resolve")
+    def fail_fetch(*args, **kwargs):
+        raise AssertionError("spec_for_pdb_name must not trigger a CCD fetch")
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(provider, "resolve_spec", fail_resolve)
-        for query in ("SEP", "sep", " SEP ", "TPO", "ZZZ", "ALA", "ACE", None, ""):
+        patch.setattr(provider, "_fetch_bytes", fail_fetch)
+        for query in ("ZZZ", "Q99", "ALA", "GLY", "ACE", None, "", "   "):
             assert catalog.spec_for_pdb_name(query) is None
         assert catalog.catalog_info()["ccd"]["resolved_count"] == 0
+        sep_spec = catalog.spec_for_pdb_name("SEP")
+        assert isinstance(sep_spec, ResidueSpec)
+        assert sep_spec.key == "ccd:SEP"
+        assert sep_spec.rotamer_dihedrals == (
+            ("N", "CA", "CB", "OG"),
+            ("CA", "CB", "OG", "P"),
+            ("CB", "OG", "P", "O1P"),
+        )
+        assert catalog.spec_for_pdb_name("sep") is sep_spec
+        assert catalog.spec_for_pdb_name("  Sep ") is sep_spec
+        assert catalog.catalog_info()["ccd"]["resolved_keys"] == [
+            "ccd:SEP"
+        ]
+        tpo_spec = catalog.spec_for_pdb_name("TPO")
+        assert isinstance(tpo_spec, ResidueSpec)
+        assert tpo_spec.pdb_name == "TPO"
+        assert catalog.spec_for_pdb_name("TPO") is tpo_spec
     builtin_pdb = residue_library.pdb_name_for_key("C:methylation")
     builtin_spec = residue_library.spec_for_pdb_name(builtin_pdb)
     assert catalog.spec_for_pdb_name(builtin_pdb) is builtin_spec
@@ -1311,7 +1330,7 @@ def test_catalog_spec_for_pdb_name_never_fetches_and_uses_resolved_specs(
     assert catalog.spec_for_pdb_name("SEP") is spec
     assert catalog.spec_for_pdb_name("sep") is spec
     assert catalog.spec_for_pdb_name("  Sep ") is spec
-    assert catalog.spec_for_pdb_name("TPO") is None
+    assert catalog.spec_for_pdb_name("TPO") is tpo_spec
     assert catalog.spec_for_pdb_name("ALA") is None
     assert catalog.spec_for_pdb_name("ACE") is None
 
@@ -1326,10 +1345,30 @@ def test_catalog_info_and_suggestions_are_json_safe_and_handle_ccd(provider):
     assert info["ccd"]["resolved_ids"] == []
     assert info["ccd"]["resolved_keys"] == []
     assert info["ccd"]["resolved"] == {}
+    cached_keys = [
+        "ccd:" + component_id
+        for component_id in info["ccd"]["cached_ids"]
+    ]
+    assert info["ccd"]["cached_count"] == len(cached_keys) == 8
+    assert info["ccd"]["cached_ids"] == [
+        "CSO",
+        "DAL",
+        "GLY",
+        "HYP",
+        "MLY",
+        "MSE",
+        "SEP",
+        "TPO",
+    ]
     assert_json_safe(info)
-    assert catalog.suggest_keys("ccd:SEP") == []
-    assert catalog.suggest_keys("ccd:") == []
-    assert catalog.suggest_keys("ccd:SEPP") == []
+    assert "ccd:SEP" not in catalog.suggest_keys("ccd:SEP")
+    for token in ("ccd:", "ccd:SEP", "ccd:SEPP"):
+        suggestions = catalog.suggest_keys(token)
+        assert all(item in cached_keys for item in suggestions)
+        assert len(suggestions) <= 3
+    assert catalog.suggest_keys("ccd:SEPP")[0] == "ccd:SEP"
+    assert catalog.suggest_keys("ccd:")
+    assert catalog.catalog_info()["ccd"]["resolved_count"] == 0
 
     sep_spec = catalog.resolve_key("ccd:SEP")[1]
     catalog.resolve_key("ccd:DAL")
@@ -1360,10 +1399,12 @@ def test_catalog_info_and_suggestions_are_json_safe_and_handle_ccd(provider):
     assert json.loads(json.dumps(info, allow_nan=False)) == info
     assert copy.deepcopy(info) == info
 
-    assert catalog.suggest_keys("ccd:SEPP") == ["ccd:SEP"]
-    assert catalog.suggest_keys("ccd:SEP") == []
-    assert catalog.suggest_keys("ccd:sep") == ["ccd:SEP"]
-    assert catalog.suggest_keys("ccd:") == ["ccd:DAL", "ccd:SEP"]
+    assert catalog.suggest_keys("ccd:SEPP")[0] == "ccd:SEP"
+    assert "ccd:SEP" not in catalog.suggest_keys("ccd:SEP")
+    assert catalog.suggest_keys("ccd:sep")[0] == "ccd:SEP"
+    assert "ccd:DAL" in catalog.suggest_keys("ccd:")
+    assert set(catalog.suggest_keys("ccd:")) <= set(cached_keys)
+    assert catalog.catalog_info()["ccd"]["resolved_count"] == 2
     assert "ccd:SEP" in catalog.suggest_keys("SEP")
     assert catalog.suggest_keys("ccd:SEP", limit=0) == []
     default_info = ResidueCatalog.default().catalog_info()

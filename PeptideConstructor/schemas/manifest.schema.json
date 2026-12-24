@@ -1,0 +1,872 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/CharlesHahn/PeptideConstructor/blob/main/PeptideConstructor/schemas/manifest.schema.json",
+  "title": "PeptideConstructor PCcli build manifest",
+  "description": "Manifest JSON emitted by 'PCcli build --manifest' for single-chain and multi-chain builds, including multi-model and per-chain validation payloads, rotamers, stereoisomers, chemistry reports, format/layout settings and flexible catalog/CCD/provenance metadata. The schema enforces the two top-level manifest shapes (single-chain with top-level residues/cap/secondary_structure and an optional single chains entry for models>1; multi-chain with chains and top-level input list), field types, nullable fields, normalized lowercase layout values ('x' or 'origin'), coordinate/chemistry bounds (spacing and offset components within +-1,000,000; max_iters 1..1,000,000) and nested validation/chemistry/catalog shapes. Strict anchored patterns carry a newline/CR/U+2028/U+2029 guard (the `not` pattern) so trailing newlines, carriage returns and Unicode line separators are rejected consistently with the runtime; `chain_id` has bounded width 1 and carries both `maxLength` 1 and the guard, while the unbounded rotamer/stereoisomer mapping-key patterns have the guard only with no `maxLength`. Validation issue codes are open-ended strings (new validation codes need no schema change). A no-op chemistry request produces \"chemistry\": null; an active request produces the chemistry payload with backend reports. Semantic rules enforced by the builder remain outside JSON Schema: actual coordinate/validation results, planarity/no-clash guarantees, CCD cache contents, catalog hashes, and the cross-field consistency between options and reports (for example chemistry report fields matching the requested settings).",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/single_chain_manifest"
+    },
+    {
+      "$ref": "#/$defs/multi_chain_manifest"
+    }
+  ],
+  "$defs": {
+    "preset": {
+      "type": "string",
+      "enum": ["l", "a", "b", "la", "lb"]
+    },
+    "ss_pair": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "number"
+      }
+    },
+    "ss_entry": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/preset"
+        },
+        {
+          "$ref": "#/$defs/ss_pair"
+        }
+      ]
+    },
+    "secondary_structure": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/preset"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ss_entry"
+          }
+        }
+      ]
+    },
+    "input_value": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "multi_input": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/input_value"
+      }
+    },
+    "rotamers_mapping": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^(0|[1-9][0-9]*)$",
+        "not": {
+          "pattern": "[\\n\\r\\u2028\\u2029]"
+        }
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      }
+    },
+    "rotamers_or_null": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/rotamers_mapping"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "stereoisomers_mapping": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^(0|[1-9][0-9]*)$",
+        "not": {
+          "pattern": "[\\n\\r\\u2028\\u2029]"
+        }
+      },
+      "additionalProperties": {
+        "type": "string",
+        "enum": ["default", "alternate"]
+      }
+    },
+    "stereoisomers_or_null": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/stereoisomers_mapping"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "offset_or_null": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000
+          }
+        }
+      ]
+    },
+    "residue_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "position",
+        "input_key",
+        "resolved_key",
+        "kind",
+        "pdb_name",
+        "chirality",
+        "parent",
+        "method",
+        "site",
+        "equivalent_to",
+        "provenance"
+      ],
+      "properties": {
+        "position": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "input_key": {
+          "type": "string"
+        },
+        "resolved_key": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["standard", "alias", "library", "custom", "ccd"]
+        },
+        "pdb_name": {
+          "type": "string"
+        },
+        "chirality": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": ["L", "D"]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "parent": {
+          "type": ["string", "null"]
+        },
+        "method": {
+          "type": ["string", "null"]
+        },
+        "site": {
+          "type": ["string", "null"]
+        },
+        "equivalent_to": {
+          "type": ["string", "null"]
+        },
+        "provenance": {
+          "type": ["object", "null"]
+        },
+        "stereoisomer": {
+          "type": "string",
+          "enum": ["alternate"]
+        }
+      }
+    },
+    "chain_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "chain_id",
+        "input",
+        "cap",
+        "secondary_structure",
+        "rotamers",
+        "stereoisomers",
+        "offset",
+        "residues"
+      ],
+      "properties": {
+        "chain_id": {
+          "type": "string",
+          "pattern": "^[!-~]$",
+          "maxLength": 1,
+          "not": {
+            "pattern": "[\\n\\r\\u2028\\u2029]"
+          }
+        },
+        "input": {
+          "$ref": "#/$defs/input_value"
+        },
+        "cap": {
+          "type": "integer",
+          "enum": [0, 1, 2, 3]
+        },
+        "secondary_structure": {
+          "$ref": "#/$defs/secondary_structure"
+        },
+        "rotamers": {
+          "$ref": "#/$defs/rotamers_or_null"
+        },
+        "stereoisomers": {
+          "$ref": "#/$defs/stereoisomers_or_null"
+        },
+        "offset": {
+          "$ref": "#/$defs/offset_or_null"
+        },
+        "residues": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/residue_entry"
+          }
+        }
+      }
+    },
+    "catalog": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "schema_version": {
+          "type": "integer"
+        },
+        "generated_at": {
+          "type": ["string", "null"]
+        },
+        "sha256": {
+          "type": ["string", "null"]
+        },
+        "sources": {
+          "type": "object"
+        },
+        "builtin_counts": {
+          "type": "object"
+        },
+        "custom_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "custom_keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "custom_files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ccd": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "cache_dir": {
+              "type": ["string", "null"]
+            },
+            "offline": {
+              "type": ["boolean", "null"]
+            },
+            "cached_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "cached_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "resolved_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "resolved_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "resolved_keys": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "resolved": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "notes": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "issue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "severity",
+        "code",
+        "residue_id",
+        "message",
+        "value",
+        "expected"
+      ],
+      "properties": {
+        "severity": {
+          "type": "string",
+          "enum": ["error", "warning"]
+        },
+        "code": {
+          "type": "string",
+          "description": "Open-ended validation issue code string (for example clash, bond_length, bond_angle, missing_atom, unsupported_residue); new codes do not require a schema update."
+        },
+        "residue_id": {
+          "type": ["integer", "null"]
+        },
+        "message": {
+          "type": "string"
+        },
+        "value": {
+          "type": ["number", "null"]
+        },
+        "expected": {
+          "type": ["number", "null"]
+        },
+        "chain_id": {
+          "type": ["string", "null"]
+        },
+        "model_id": {
+          "type": ["integer", "null"]
+        }
+      }
+    },
+    "chain_validation_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chain_id", "ok", "errors", "warnings", "issues"],
+      "properties": {
+        "chain_id": {
+          "type": "string"
+        },
+        "ok": {
+          "type": ["boolean", "null"]
+        },
+        "errors": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "warnings": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/issue"
+          }
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/chain_model_entry"
+          }
+        }
+      }
+    },
+    "chain_model_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model_id", "ok", "errors", "warnings", "issues"],
+      "properties": {
+        "model_id": {
+          "type": "integer"
+        },
+        "ok": {
+          "type": ["boolean", "null"]
+        },
+        "errors": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "warnings": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/issue"
+          }
+        }
+      }
+    },
+    "model_validation_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model_id", "ok", "errors", "warnings", "issues", "chains"],
+      "properties": {
+        "model_id": {
+          "type": "integer"
+        },
+        "ok": {
+          "type": ["boolean", "null"]
+        },
+        "errors": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "warnings": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/issue"
+          }
+        },
+        "chains": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/chain_validation_entry"
+          }
+        }
+      }
+    },
+    "validation_payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "errors", "warnings", "issues"],
+      "properties": {
+        "ok": {
+          "type": ["boolean", "null"]
+        },
+        "errors": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "warnings": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/issue"
+          }
+        },
+        "chains": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/chain_validation_entry"
+          }
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/model_validation_entry"
+          }
+        },
+        "interchain_clashes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/issue"
+          }
+        }
+      }
+    },
+    "chemistry_report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "backend",
+        "rdkit_version",
+        "model_id",
+        "chain_id",
+        "residue_count",
+        "heavy_atom_count",
+        "add_hydrogens",
+        "optimize",
+        "force_field",
+        "max_iters",
+        "hydrogens_added",
+        "energy_before",
+        "energy_after",
+        "energy_delta",
+        "energy_unit",
+        "converged",
+        "optimization_return_code",
+        "restriction",
+        "notes"
+      ],
+      "properties": {
+        "backend": {
+          "type": "string",
+          "enum": ["rdkit"]
+        },
+        "rdkit_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model_id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "chain_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "residue_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "heavy_atom_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "add_hydrogens": {
+          "type": "boolean"
+        },
+        "optimize": {
+          "type": "boolean"
+        },
+        "force_field": {
+          "type": "string",
+          "enum": ["MMFF94", "UFF"]
+        },
+        "max_iters": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "hydrogens_added": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "energy_before": {
+          "type": ["number", "null"]
+        },
+        "energy_after": {
+          "type": ["number", "null"]
+        },
+        "energy_delta": {
+          "type": ["number", "null"]
+        },
+        "energy_unit": {
+          "type": ["string", "null"]
+        },
+        "converged": {
+          "type": ["boolean", "null"]
+        },
+        "optimization_return_code": {
+          "type": ["integer", "null"]
+        },
+        "restriction": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    },
+    "chemistry_payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "backend",
+        "add_hydrogens",
+        "optimize",
+        "force_field",
+        "max_iters",
+        "reports"
+      ],
+      "properties": {
+        "backend": {
+          "type": "string",
+          "enum": ["rdkit"]
+        },
+        "add_hydrogens": {
+          "type": "boolean"
+        },
+        "optimize": {
+          "type": "boolean"
+        },
+        "force_field": {
+          "type": "string",
+          "enum": ["MMFF94", "UFF"]
+        },
+        "max_iters": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "reports": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/chemistry_report"
+          }
+        },
+        "rdkit_version": {
+          "type": "string"
+        },
+        "model_id": {
+          "type": "integer"
+        },
+        "chain_id": {
+          "type": "string"
+        },
+        "residue_count": {
+          "type": "integer"
+        },
+        "heavy_atom_count": {
+          "type": "integer"
+        },
+        "hydrogens_added": {
+          "type": "integer"
+        },
+        "energy_before": {
+          "type": ["number", "null"]
+        },
+        "energy_after": {
+          "type": ["number", "null"]
+        },
+        "energy_delta": {
+          "type": ["number", "null"]
+        },
+        "energy_unit": {
+          "type": ["string", "null"]
+        },
+        "converged": {
+          "type": ["boolean", "null"]
+        },
+        "optimization_return_code": {
+          "type": ["integer", "null"]
+        },
+        "restriction": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    },
+    "chemistry_or_null": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/chemistry_payload"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "single_chain_manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "tool_version",
+        "input",
+        "residues",
+        "cap",
+        "secondary_structure",
+        "rotamers",
+        "stereoisomers",
+        "models",
+        "spacing",
+        "layout",
+        "format",
+        "output",
+        "catalog",
+        "validation",
+        "chemistry"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "tool_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "input": {
+          "$ref": "#/$defs/input_value"
+        },
+        "residues": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/residue_entry"
+          }
+        },
+        "cap": {
+          "type": "integer",
+          "enum": [0, 1, 2, 3]
+        },
+        "secondary_structure": {
+          "$ref": "#/$defs/secondary_structure"
+        },
+        "rotamers": {
+          "$ref": "#/$defs/rotamers_or_null"
+        },
+        "stereoisomers": {
+          "$ref": "#/$defs/stereoisomers_or_null"
+        },
+        "models": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "spacing": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "layout": {
+          "type": "string",
+          "enum": ["x", "origin"],
+          "description": "Normalized layout value produced by the loader/CLI/build inputs."
+        },
+        "format": {
+          "type": "string",
+          "enum": ["pdb", "mmcif"]
+        },
+        "output": {
+          "type": "string",
+          "minLength": 1
+        },
+        "catalog": {
+          "$ref": "#/$defs/catalog"
+        },
+        "validation": {
+          "$ref": "#/$defs/validation_payload"
+        },
+        "chemistry": {
+          "$ref": "#/$defs/chemistry_or_null"
+        },
+        "chains": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "$ref": "#/$defs/chain_entry"
+          }
+        }
+      }
+    },
+    "multi_chain_manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "tool_version",
+        "input",
+        "chains",
+        "rotamers",
+        "stereoisomers",
+        "models",
+        "spacing",
+        "layout",
+        "format",
+        "output",
+        "catalog",
+        "validation",
+        "chemistry"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "tool_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "input": {
+          "$ref": "#/$defs/multi_input"
+        },
+        "chains": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/chain_entry"
+          }
+        },
+        "rotamers": {
+          "$ref": "#/$defs/rotamers_or_null"
+        },
+        "stereoisomers": {
+          "$ref": "#/$defs/stereoisomers_or_null"
+        },
+        "models": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "spacing": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "layout": {
+          "type": "string",
+          "enum": ["x", "origin"],
+          "description": "Normalized layout value produced by the loader/CLI/build inputs."
+        },
+        "format": {
+          "type": "string",
+          "enum": ["pdb", "mmcif"]
+        },
+        "output": {
+          "type": "string",
+          "minLength": 1
+        },
+        "catalog": {
+          "$ref": "#/$defs/catalog"
+        },
+        "validation": {
+          "$ref": "#/$defs/validation_payload"
+        },
+        "chemistry": {
+          "$ref": "#/$defs/chemistry_or_null"
+        }
+      }
+    }
+  }
+}

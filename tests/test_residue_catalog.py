@@ -71,7 +71,7 @@ def custom_atoms(chirality="L"):
         {
             "name": "C1",
             "element": "C",
-            "refs": ["CA", "CB", "C"],
+            "refs": ["N", "CA", "CB"],
             "length": 1.46,
             "angle": 112.0,
             "dihedral": 180.0,

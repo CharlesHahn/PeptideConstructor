@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/CharlesHahn/PeptideConstructor/blob/main/PeptideConstructor/schemas/rotamers.schema.json",
+  "title": "PeptideConstructor rotamers mapping",
+  "description": "A strict-JSON rotamers document mapping 0-based residue index strings (canonical non-negative integers without leading zeros) to lists of rotamer angles in degrees. This schema enforces the JSON shape, canonical keys, and enum-free numeric items; key patterns are paired with a newline/CR/Unicode-line-separator guard so trailing newlines are rejected consistently with the loader's fullmatch key check. The strict loader (PeptideConstructor.cli.spec.load_rotamers_file) additionally rejects duplicate JSON keys and non-finite numbers (NaN/Infinity), which are not representable in standard JSON or expressible by JSON Schema; residue rotamer support, angle counts, index bounds, and finite values are validated semantically by the loader/builder.",
+  "type": "object",
+  "propertyNames": {
+    "pattern": "^(0|[1-9][0-9]*)$",
+    "not": {
+      "pattern": "[\\n\\r\\u2028\\u2029]"
+    }
+  },
+  "additionalProperties": {
+    "type": "array",
+    "items": {
+      "type": "number",
+      "description": "Rotamer dihedral angle in degrees."
+    }
+  }
+}

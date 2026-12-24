@@ -3,10 +3,20 @@
 The Geometry module contains the default geometries of
 all 20 L amino acids and 20 D amino acids (including mirror inverted Glycine). The main function to be used is the geometry() function, which returns the default geometry for the requested amino acid.
 
+Every geometry ``inputRotamers`` method validates all supplied rotamer values
+as finite real numbers (rejecting booleans, NaN, infinities, strings and
+``None`` with a clear ``ValueError`` naming the geometry class, target
+dihedral attribute and offending value) before mutating any dihedral
+attribute. Short finite lists keep the historical "not long enough" no-op
+behavior; shared-axis consistency (Val/Thr/Ile/Leu/Arg) is checked after
+finite validation and before mutation as well.
+
 This file is provided to you under the MIT License."""
 
+import math
+import numbers
 import random
-from typing import List
+from typing import List, Tuple
 
 __all__ = [
     "Geo",
@@ -97,6 +107,122 @@ class Geo:
         for var in self.__dict__:
             repr += "%s = %s\n" % (var, self.__dict__[var])
         return repr
+
+    def _validate_shared_axis_rotation(
+        self,
+        axis_bond: str,
+        shared_dihedrals: List[Tuple[str, float]],
+    ) -> None:
+        """Reject rotamers that rotate shared-axis dihedrals independently.
+
+        When two substituents are placed on the same centre by dihedrals
+        about one shared bond, a rigid rotation changes both dihedrals by
+        the same delta.  The rotamer lists expose both dihedrals, so a full
+        list must describe one rigid rotation to avoid collapsing the
+        sibling bond angle or chirality.
+        """
+        if len(shared_dihedrals) < 2:
+            return
+        defaults = type(self)()
+        tolerance = 1e-3
+        validated = [
+            (attribute, self._finite_rotamer_value(attribute, target))
+            for attribute, target in shared_dihedrals
+        ]
+        reference_attr, reference_target = validated[0]
+        reference_default = float(getattr(defaults, reference_attr))
+        reference_delta = (reference_target - reference_default) % 360.0
+        for attribute, target in validated[1:]:
+            default = float(getattr(defaults, attribute))
+            delta = (target - default) % 360.0
+            difference = abs(
+                (delta - reference_delta + 180.0) % 360.0 - 180.0
+            )
+            if difference > tolerance:
+                raise ValueError(
+                    "{}: dihedrals {} and {} share one rotation axis ({}); "
+                    "multiple dihedrals around the same axis must have equal "
+                    "rotation deltas modulo 360 deg from defaults "
+                    "({}={}, {}={}); targets {} and {} give deltas "
+                    "{:.6f} and {:.6f} deg (difference {:.6f} deg > {:g} deg "
+                    "tolerance)".format(
+                        type(self).__name__,
+                        reference_attr,
+                        attribute,
+                        axis_bond,
+                        reference_attr,
+                        reference_default,
+                        attribute,
+                        default,
+                        reference_target,
+                        target,
+                        reference_delta,
+                        delta,
+                        difference,
+                        tolerance,
+                    )
+                )
+
+    def _finite_rotamer_value(self, attribute: str, value) -> float:
+        """Return ``value`` as a finite float for one rotamer dihedral.
+
+        Rejects booleans, non-real values, NaN and infinities with a clear
+        ``ValueError`` naming the geometry class, target dihedral attribute
+        and offending value. Called before any geometry attribute is mutated.
+        """
+        if isinstance(value, bool) or not isinstance(value, numbers.Real):
+            raise ValueError(
+                "{}.inputRotamers: {} must be a finite number, got {!r}".format(
+                    type(self).__name__, attribute, value
+                )
+            )
+        try:
+            number = float(value)
+        except (OverflowError, TypeError, ValueError):
+            raise ValueError(
+                "{}.inputRotamers: {} must be a finite number, got {!r}".format(
+                    type(self).__name__, attribute, value
+                )
+            )
+        if not math.isfinite(number):
+            raise ValueError(
+                "{}.inputRotamers: {} must be a finite number, got {!r}".format(
+                    type(self).__name__, attribute, value
+                )
+            )
+        return number
+
+    def _validated_rotamer_values(
+        self, rotamers, attributes: List[str]
+    ) -> List[float]:
+        """Validate every supplied rotamer value before any mutation.
+
+        All provided entries are validated, including values beyond the
+        expected count, so an invalid trailing value cannot be silently
+        ignored. Short finite lists are handled by the caller's legacy
+        "not long enough" path.
+        """
+        if isinstance(rotamers, bytes):
+            raise ValueError(
+                "{}.inputRotamers: rotamers must be a sequence of finite "
+                "numbers, got {!r}".format(type(self).__name__, rotamers)
+            )
+        try:
+            raw_values = list(rotamers)
+        except TypeError:
+            raise ValueError(
+                "{}.inputRotamers: rotamers must be a sequence of finite "
+                "numbers, got {!r}".format(type(self).__name__, rotamers)
+            )
+        values = []
+        for index, value in enumerate(raw_values):
+            attribute = (
+                attributes[index]
+                if index < len(attributes)
+                else "rotamers[{}]".format(index)
+            )
+            values.append(self._finite_rotamer_value(attribute, value))
+        return values
 
 
 class GlyGeo(Geo):
@@ -219,10 +345,13 @@ class SerGeo(Geo):
         self.residue_name = "S"
 
     def inputRotamers(self, rotamers: List[float]) -> None:
-        if len(rotamers) < 1:
+        values = self._validated_rotamer_values(
+            rotamers, ["N_CA_CB_OG_diangle"]
+        )
+        if len(values) < 1:
             print("Input Rotamers List: not long enough")
             return
-        self.N_CA_CB_OG_diangle = rotamers[0]
+        self.N_CA_CB_OG_diangle = values[0]
 
 
 class DSerGeo(SerGeo):
@@ -271,10 +400,13 @@ class CysGeo(Geo):
         self.residue_name = "C"
 
     def inputRotamers(self, rotamers: List[float]) -> None:
-        if len(rotamers) < 1:
+        values = self._validated_rotamer_values(
+            rotamers, ["N_CA_CB_SG_diangle"]
+        )
+        if len(values) < 1:
             print("Input Rotamers List: not long enough")
             return
-        self.N_CA_CB_SG_diangle = rotamers[0]
+        self.N_CA_CB_SG_diangle = values[0]
 
 
 class DCysGeo(CysGeo):
@@ -327,11 +459,25 @@ class ValGeo(Geo):
         self.residue_name = "V"
 
     def inputRotamers(self, rotamers: List[float]) -> None:
-        if len(rotamers) < 2:
+        values = self._validated_rotamer_values(
+            rotamers,
+            [
+                "N_CA_CB_CG1_diangle",
+                "N_CA_CB_CG2_diangle",
+            ],
+        )
+        if len(values) < 2:
             print("Input Rotamers List: not long enough")
             return
-        self.N_CA_CB_CG1_diangle = rotamers[0]
-        self.N_CA_CB_CG2_diangle = rotamers[1]
+        self._validate_shared_axis_rotation(
+            "CA-CB",
+            [
+                ("N_CA_CB_CG1_diangle", values[0]),
+                ("N_CA_CB_CG2_diangle", values[1]),
+            ],
+        )
+        self.N_CA_CB_CG1_diangle = values[0]
+        self.N_CA_CB_CG2_diangle = values[1]
 
 
 class DValGeo(ValGeo):
@@ -389,12 +535,27 @@ class IleGeo(Geo):
         self.residue_name = "I"
 
     def inputRotamers(self, rotamers: List[float]) -> None:
-        if len(rotamers) < 3:
+        values = self._validated_rotamer_values(
+            rotamers,
+            [
+                "N_CA_CB_CG1_diangle",
+                "N_CA_CB_CG2_diangle",
+                "CA_CB_CG1_CD1_diangle",
+            ],
+        )
+        if len(values) < 3:
             print("Input Rotamers List: not long enough")
             return
-        self.N_CA_CB_CG1_diangle = rotamers[0]
-        self.N_CA_CB_CG2_diangle = rotamers[1]
-        self.CA_CB_CG1_CD1_diangle = rotamers[2]
+        self._validate_shared_axis_rotation(
+            "CA-CB",
+            [
+                ("N_CA_CB_CG1_diangle", values[0]),
+                ("N_CA_CB_CG2_diangle", values[1]),
+            ],
+        )
+        self.N_CA_CB_CG1_diangle = values[0]
+        self.N_CA_CB_CG2_diangle = values[1]
+        self.CA_CB_CG1_CD1_diangle = values[2]
 
 
 # The following function is commented out, because it is not
@@ -450,36 +611,56 @@ class LeuGeo(Geo):
         self.C_CA_CB_angle = 109.5
         self.N_C_CA_CB_diangle = 122.4948
 
-        # Tetrahedral CB/CG geometry: CA-CB-CG ~109.5 deg, and the CD1/CD2
-        # dihedral separation is tuned so CD1-CG-CD2 ~109.5 deg.
+        # Tetrahedral CB/CG geometry from the wwPDB CCD LEU ideal internal
+        # geometry: CB-CG-CD1/CD2 ~109.5 deg with CA-CB-CG-CD1/CD2 of
+        # 179.9853/-59.9229 deg give CD1-CG-CD2 ~109.52 deg and keep the
+        # 1-5 N...CD2 contact at ~3.50 A (CCD LEU ideal).
         self.CB_CG_length = 1.53
         self.CA_CB_CG_angle = 109.5
         self.N_CA_CB_CG_diangle = -60.1
 
         self.CG_CD1_length = 1.524
-        self.CB_CG_CD1_angle = 110.27
-        self.CA_CB_CG_CD1_diangle = 174.9
+        self.CB_CG_CD1_angle = 109.5
+        self.CA_CB_CG_CD1_diangle = 179.9853
 
         self.CG_CD2_length = 1.525
-        self.CB_CG_CD2_angle = 110.58
-        self.CA_CB_CG_CD2_diangle = 53.69
+        self.CB_CG_CD2_angle = 109.5008
+        self.CA_CB_CG_CD2_diangle = -59.9229
 
         self.residue_name = "L"
 
     def inputRotamers(self, rotamers: List[float]) -> None:
-        if len(rotamers) < 3:
+        values = self._validated_rotamer_values(
+            rotamers,
+            [
+                "N_CA_CB_CG_diangle",
+                "CA_CB_CG_CD1_diangle",
+                "CA_CB_CG_CD2_diangle",
+            ],
+        )
+        if len(values) < 3:
             print("Input Rotamers List: not long enough")
             return
-        self.N_CA_CB_CG_diangle = rotamers[0]
-        self.CA_CB_CG_CD1_diangle = rotamers[1]
-        self.CA_CB_CG_CD2_diangle = rotamers[2]
+        self._validate_shared_axis_rotation(
+            "CB-CG",
+            [
+                ("CA_CB_CG_CD1_diangle", values[1]),
+                ("CA_CB_CG_CD2_diangle", values[2]),
+            ],
+        )
+        self.N_CA_CB_CG_diangle = values[0]
+        self.CA_CB_CG_CD1_diangle = values[1]
+        self.CA_CB_CG_CD2_diangle = values[2]
 
     def generateRandomRotamers(self):
         rotamer_bins = [-60, 60, 180]
-        tempList = []
-        for _ in range(0, 3):
-            tempList.append(random.choice(rotamer_bins))
-        self.inputRotamers(tempList)
+        defaults = type(self)()
+        chi1 = random.choice(rotamer_bins)
+        chi2_cd1 = random.choice(rotamer_bins)
+        delta = chi2_cd1 - float(defaults.CA_CB_CG_CD1_diangle)
+        chi2_cd2 = float(defaults.CA_CB_CG_CD2_diangle) + delta
+        chi2_cd2 = (chi2_cd2 + 180.0) % 360.0 - 180.0
+        self.inputRotamers([chi1, chi2_cd1, chi2_cd2])
 
 
 class DLeuGeo(LeuGeo):
@@ -493,8 +674,8 @@ class DLeuGeo(LeuGeo):
         self.N_CA_C_O_diangle = -120.0
         self.N_C_CA_CB_diangle = -122.4948
         self.N_CA_CB_CG_diangle = 60.1
-        self.CA_CB_CG_CD1_diangle = -174.9
-        self.CA_CB_CG_CD2_diangle = -53.69
+        self.CA_CB_CG_CD1_diangle = -179.9853
+        self.CA_CB_CG_CD2_diangle = 59.9229
         self.residue_name = "l"
 
 
@@ -534,11 +715,25 @@ class ThrGeo(Geo):
         self.residue_name = "T"
 
     def inputRotamers(self, rotamers: List[float]) -> None:
-        if len(rotamers) < 2:
+        values = self._validated_rotamer_values(
+            rotamers,
+            [
+                "N_CA_CB_OG1_diangle",
+                "N_CA_CB_CG2_diangle",
+            ],
+        )
+        if len(values) < 2:
             print("Input Rotamers List: not long enough")
             return
-        self.N_CA_CB_OG1_diangle = rotamers[0]
-        self.N_CA_CB_CG2_diangle = rotamers[1]
+        self._validate_shared_axis_rotation(
+            "CA-CB",
+            [
+                ("N_CA_CB_OG1_diangle", values[0]),
+                ("N_CA_CB_CG2_diangle", values[1]),
+            ],
+        )
+        self.N_CA_CB_OG1_diangle = values[0]
+        self.N_CA_CB_CG2_diangle = values[1]
 
 
 class DThrGeo(ThrGeo):
@@ -608,22 +803,40 @@ class ArgGeo(Geo):
         self.residue_name = "R"
 
     def inputRotamers(self, rotamers: List[float]) -> None:
-        if len(rotamers) < 6:
+        attributes = [
+            "N_CA_CB_CG_diangle",
+            "CA_CB_CG_CD_diangle",
+            "CB_CG_CD_NE_diangle",
+            "CG_CD_NE_CZ_diangle",
+            "CD_NE_CZ_NH1_diangle",
+            "CD_NE_CZ_NH2_diangle",
+        ]
+        values = self._validated_rotamer_values(rotamers, attributes)
+        if len(values) < 6:
             print("Input Rotamers List: not long enough")
             return
-        self.N_CA_CB_CG_diangle = rotamers[0]
-        self.CA_CB_CG_CD_diangle = rotamers[1]
-        self.CB_CG_CD_NE_diangle = rotamers[2]
-        self.CG_CD_NE_CZ_diangle = rotamers[3]
-        self.CD_NE_CZ_NH1_diangle = rotamers[4]
-        self.CD_NE_CZ_NH2_diangle = rotamers[5]
+        self._validate_shared_axis_rotation(
+            "NE-CZ",
+            [
+                ("CD_NE_CZ_NH1_diangle", values[4]),
+                ("CD_NE_CZ_NH2_diangle", values[5]),
+            ],
+        )
+        self.N_CA_CB_CG_diangle = values[0]
+        self.CA_CB_CG_CD_diangle = values[1]
+        self.CB_CG_CD_NE_diangle = values[2]
+        self.CG_CD_NE_CZ_diangle = values[3]
+        self.CD_NE_CZ_NH1_diangle = values[4]
+        self.CD_NE_CZ_NH2_diangle = values[5]
 
     def generateRandomRotamers(self):
         rotamer_bins = [-60, 60, 180]
-        tempList = []
-        for _ in range(0, 6):
-            tempList.append(random.choice(rotamer_bins))
-        self.inputRotamers(tempList)
+        defaults = type(self)()
+        values = [random.choice(rotamer_bins) for _ in range(5)]
+        delta = values[4] - float(defaults.CD_NE_CZ_NH1_diangle)
+        nh2 = float(defaults.CD_NE_CZ_NH2_diangle) + delta
+        values.append((nh2 + 180.0) % 360.0 - 180.0)
+        self.inputRotamers(values)
 
 
 class DArgGeo(ArgGeo):
@@ -691,13 +904,22 @@ class LysGeo(Geo):
         self.residue_name = "K"
 
     def inputRotamers(self, rotamers: List[float]) -> None:
-        if len(rotamers) < 4:
+        values = self._validated_rotamer_values(
+            rotamers,
+            [
+                "N_CA_CB_CG_diangle",
+                "CA_CB_CG_CD_diangle",
+                "CB_CG_CD_CE_diangle",
+                "CG_CD_CE_NZ_diangle",
+            ],
+        )
+        if len(values) < 4:
             print("Input Rotamers List: not long enough")
             return
-        self.N_CA_CB_CG_diangle = rotamers[0]
-        self.CA_CB_CG_CD_diangle = rotamers[1]
-        self.CB_CG_CD_CE_diangle = rotamers[2]
-        self.CG_CD_CE_NZ_diangle = rotamers[3]
+        self.N_CA_CB_CG_diangle = values[0]
+        self.CA_CB_CG_CD_diangle = values[1]
+        self.CB_CG_CD_CE_diangle = values[2]
+        self.CG_CD_CE_NZ_diangle = values[3]
 
     def generateRandomRotamers(self):
         rotamer_bins = [-60, 60, 180]
@@ -764,15 +986,22 @@ class AspGeo(Geo):
         self.residue_name = "D"
 
     def inputRotamers(self, rotamers: List[float]) -> None:
-        if len(rotamers) < 2:
+        values = self._validated_rotamer_values(
+            rotamers,
+            [
+                "N_CA_CB_CG_diangle",
+                "CA_CB_CG_OD1_diangle",
+            ],
+        )
+        if len(values) < 2:
             print("Input Rotamers List: not long enough")
             return
-        self.N_CA_CB_CG_diangle = rotamers[0]
-        self.CA_CB_CG_OD1_diangle = rotamers[1]
+        self.N_CA_CB_CG_diangle = values[0]
+        self.CA_CB_CG_OD1_diangle = values[1]
         if self.CA_CB_CG_OD1_diangle > 0:
-            self.CA_CB_CG_OD2_diangle = rotamers[1] - 180.0
+            self.CA_CB_CG_OD2_diangle = values[1] - 180.0
         else:
-            self.CA_CB_CG_OD2_diangle = rotamers[1] + 180.0
+            self.CA_CB_CG_OD2_diangle = values[1] + 180.0
 
 
 class DAspGeo(AspGeo):
@@ -831,15 +1060,22 @@ class AsnGeo(Geo):
         self.residue_name = "N"
 
     def inputRotamers(self, rotamers: List[float]) -> None:
-        if len(rotamers) < 2:
+        values = self._validated_rotamer_values(
+            rotamers,
+            [
+                "N_CA_CB_CG_diangle",
+                "CA_CB_CG_OD1_diangle",
+            ],
+        )
+        if len(values) < 2:
             print("Input Rotamers List: not long enough")
             return
-        self.N_CA_CB_CG_diangle = rotamers[0]
-        self.CA_CB_CG_OD1_diangle = rotamers[1]
+        self.N_CA_CB_CG_diangle = values[0]
+        self.CA_CB_CG_OD1_diangle = values[1]
         if self.CA_CB_CG_OD1_diangle > 0:
-            self.CA_CB_CG_ND2_diangle = rotamers[1] - 180.0
+            self.CA_CB_CG_ND2_diangle = values[1] - 180.0
         else:
-            self.CA_CB_CG_ND2_diangle = rotamers[1] + 180.0
+            self.CA_CB_CG_ND2_diangle = values[1] + 180.0
 
 
 class DAsnGeo(AsnGeo):
@@ -902,16 +1138,24 @@ class GluGeo(Geo):
         self.residue_name = "E"
 
     def inputRotamers(self, rotamers: List[float]) -> None:
-        if len(rotamers) < 3:
+        values = self._validated_rotamer_values(
+            rotamers,
+            [
+                "N_CA_CB_CG_diangle",
+                "CA_CB_CG_CD_diangle",
+                "CB_CG_CD_OE1_diangle",
+            ],
+        )
+        if len(values) < 3:
             print("Input Rotamers List: not long enough")
             return
-        self.N_CA_CB_CG_diangle = rotamers[0]
-        self.CA_CB_CG_CD_diangle = rotamers[1]
-        self.CB_CG_CD_OE1_diangle = rotamers[2]
+        self.N_CA_CB_CG_diangle = values[0]
+        self.CA_CB_CG_CD_diangle = values[1]
+        self.CB_CG_CD_OE1_diangle = values[2]
         if self.CB_CG_CD_OE1_diangle > 0:
-            self.CB_CG_CD_OE2_diangle = rotamers[2] - 180.0
+            self.CB_CG_CD_OE2_diangle = values[2] - 180.0
         else:
-            self.CB_CG_CD_OE2_diangle = rotamers[2] + 180.0
+            self.CB_CG_CD_OE2_diangle = values[2] + 180.0
 
     def generateRandomRotamers(self):
         rotamer_bins = [-60, 60, 180]
@@ -982,16 +1226,24 @@ class GlnGeo(Geo):
         self.residue_name = "Q"
 
     def inputRotamers(self, rotamers: List[float]) -> None:
-        if len(rotamers) < 3:
+        values = self._validated_rotamer_values(
+            rotamers,
+            [
+                "N_CA_CB_CG_diangle",
+                "CA_CB_CG_CD_diangle",
+                "CB_CG_CD_OE1_diangle",
+            ],
+        )
+        if len(values) < 3:
             print("Input Rotamers List: not long enough")
             return
-        self.N_CA_CB_CG_diangle = rotamers[0]
-        self.CA_CB_CG_CD_diangle = rotamers[1]
-        self.CB_CG_CD_OE1_diangle = rotamers[2]
+        self.N_CA_CB_CG_diangle = values[0]
+        self.CA_CB_CG_CD_diangle = values[1]
+        self.CB_CG_CD_OE1_diangle = values[2]
         if self.CB_CG_CD_OE1_diangle > 0:
-            self.CB_CG_CD_NE2_diangle = rotamers[2] - 180.0
+            self.CB_CG_CD_NE2_diangle = values[2] - 180.0
         else:
-            self.CB_CG_CD_NE2_diangle = rotamers[2] + 180.0
+            self.CB_CG_CD_NE2_diangle = values[2] + 180.0
 
     def generateRandomRotamers(self):
         rotamer_bins = [-60, 60, 180]
@@ -1058,12 +1310,20 @@ class MetGeo(Geo):
         self.residue_name = "M"
 
     def inputRotamers(self, rotamer: List[float]) -> None:
-        if len(rotamer) < 3:
+        values = self._validated_rotamer_values(
+            rotamer,
+            [
+                "N_CA_CB_CG_diangle",
+                "CA_CB_CG_SD_diangle",
+                "CB_CG_SD_CE_diangle",
+            ],
+        )
+        if len(values) < 3:
             print("Input Rotamers List: not long enough")
             return
-        self.N_CA_CB_CG_diangle = rotamer[0]
-        self.CA_CB_CG_SD_diangle = rotamer[1]
-        self.CB_CG_SD_CE_diangle = rotamer[2]
+        self.N_CA_CB_CG_diangle = values[0]
+        self.CA_CB_CG_SD_diangle = values[1]
+        self.CB_CG_SD_CE_diangle = values[2]
 
     def generateRandomRotamers(self):
         rotamer_bins = [-60, 60, 180]
@@ -1137,15 +1397,22 @@ class HisGeo(Geo):
         self.residue_name = "H"
 
     def inputRotamers(self, rotamers: List[float]) -> None:
-        if len(rotamers) < 2:
+        values = self._validated_rotamer_values(
+            rotamers,
+            [
+                "N_CA_CB_CG_diangle",
+                "CA_CB_CG_ND1_diangle",
+            ],
+        )
+        if len(values) < 2:
             print("Input Rotamers List: not long enough")
             return
-        self.N_CA_CB_CG_diangle = rotamers[0]
-        self.CA_CB_CG_ND1_diangle = rotamers[1]
+        self.N_CA_CB_CG_diangle = values[0]
+        self.CA_CB_CG_ND1_diangle = values[1]
         if self.CA_CB_CG_ND1_diangle > 0:
-            self.CA_CB_CG_CD2_diangle = rotamers[1] - 180.0
+            self.CA_CB_CG_CD2_diangle = values[1] - 180.0
         else:
-            self.CA_CB_CG_CD2_diangle = rotamers[1] + 180.0
+            self.CA_CB_CG_CD2_diangle = values[1] + 180.0
 
 
 class DHisGeo(HisGeo):
@@ -1267,15 +1534,22 @@ class PheGeo(Geo):
         self.residue_name = "F"
 
     def inputRotamers(self, rotamers: List[float]) -> None:
-        if len(rotamers) < 2:
+        values = self._validated_rotamer_values(
+            rotamers,
+            [
+                "N_CA_CB_CG_diangle",
+                "CA_CB_CG_CD1_diangle",
+            ],
+        )
+        if len(values) < 2:
             print("Input Rotamers List: not long enough")
             return
-        self.N_CA_CB_CG_diangle = rotamers[0]
-        self.CA_CB_CG_CD1_diangle = rotamers[1]
+        self.N_CA_CB_CG_diangle = values[0]
+        self.CA_CB_CG_CD1_diangle = values[1]
         if self.CA_CB_CG_CD1_diangle > 0:
-            self.CA_CB_CG_CD2_diangle = rotamers[1] - 180.0
+            self.CA_CB_CG_CD2_diangle = values[1] - 180.0
         else:
-            self.CA_CB_CG_CD2_diangle = rotamers[1] + 180.0
+            self.CA_CB_CG_CD2_diangle = values[1] + 180.0
 
 
 class DPheGeo(PheGeo):
@@ -1356,15 +1630,22 @@ class TyrGeo(Geo):
         self.residue_name = "Y"
 
     def inputRotamers(self, rotamers: List[float]) -> None:
-        if len(rotamers) < 2:
+        values = self._validated_rotamer_values(
+            rotamers,
+            [
+                "N_CA_CB_CG_diangle",
+                "CA_CB_CG_CD1_diangle",
+            ],
+        )
+        if len(values) < 2:
             print("Input Rotamers List: not long enough")
             return
-        self.N_CA_CB_CG_diangle = rotamers[0]
-        self.CA_CB_CG_CD1_diangle = rotamers[1]
+        self.N_CA_CB_CG_diangle = values[0]
+        self.CA_CB_CG_CD1_diangle = values[1]
         if self.CA_CB_CG_CD1_diangle > 0:
-            self.CA_CB_CG_CD2_diangle = rotamers[1] - 180.0
+            self.CA_CB_CG_CD2_diangle = values[1] - 180.0
         else:
-            self.CA_CB_CG_CD2_diangle = rotamers[1] + 180.0
+            self.CA_CB_CG_CD2_diangle = values[1] + 180.0
 
 
 class DTyrGeo(TyrGeo):
@@ -1455,15 +1736,22 @@ class TrpGeo(Geo):
         self.residue_name = "W"
 
     def inputRotamers(self, rotamers: List[float]) -> None:
-        if len(rotamers) < 2:
+        values = self._validated_rotamer_values(
+            rotamers,
+            [
+                "N_CA_CB_CG_diangle",
+                "CA_CB_CG_CD1_diangle",
+            ],
+        )
+        if len(values) < 2:
             print("Input Rotamers List: not long enough")
             return
-        self.N_CA_CB_CG_diangle = rotamers[0]
-        self.CA_CB_CG_CD1_diangle = rotamers[1]
+        self.N_CA_CB_CG_diangle = values[0]
+        self.CA_CB_CG_CD1_diangle = values[1]
         if self.CA_CB_CG_CD1_diangle > 0:
-            self.CA_CB_CG_CD2_diangle = rotamers[1] - 180.0
+            self.CA_CB_CG_CD2_diangle = values[1] - 180.0
         else:
-            self.CA_CB_CG_CD2_diangle = rotamers[1] + 180.0
+            self.CA_CB_CG_CD2_diangle = values[1] + 180.0
 
 
 class DTrpGeo(TrpGeo):

@@ -426,9 +426,11 @@ def test_append_residues_rejects_invalid_rotamers_before_modifying():
 
 
 def test_valid_finite_rotamers_still_build_identical_structures():
-    from_list = build_peptide(["A", "V"], rotamers={1: [70.0, -170.0]})
-    from_tuple = build_peptide(["A", "V"], rotamers={1: (70.0, -170.0)})
-    from_string = build_peptide("AV", rotamers={1: [70.0, -170.0]})
+    # Val CG1/CG2 share the CA-CB axis; a rigid rotation needs equal deltas
+    # from the 177.2 / -63.3 defaults (70.0 and -170.5 both change by -107.2).
+    from_list = build_peptide(["A", "V"], rotamers={1: [70.0, -170.5]})
+    from_tuple = build_peptide(["A", "V"], rotamers={1: (70.0, -170.5)})
+    from_string = build_peptide("AV", rotamers={1: [70.0, -170.5]})
 
     assert structure_signature(from_list) == structure_signature(from_tuple)
     assert structure_signature(from_list) == structure_signature(from_string)

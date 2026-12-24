@@ -607,6 +607,10 @@ def test_ccd_show_human_json_and_errors(workdir, capsys):
     assert "Site       : none" in lines
     assert "Equivalent : none" in lines
     assert "Backbone   : N, CA, C, O" in lines
+    assert "Rotamers   : 3 (explicit)" in lines
+    assert "  - N, CA, CB, OG" in lines
+    assert "  - CA, CB, OG, P" in lines
+    assert "  - CB, OG, P, O1P" in lines
     assert "Atoms (6):" in lines
     assert "mode=ccd" in stdout
     assert "component_id=SEP" in stdout
@@ -629,6 +633,9 @@ def test_ccd_show_human_json_and_errors(workdir, capsys):
         "method",
         "site",
         "atoms",
+        "rotamer_count",
+        "rotamer_source",
+        "rotamer_dihedrals",
         "provenance",
         "equivalent_to",
     }
@@ -640,6 +647,12 @@ def test_ccd_show_human_json_and_errors(workdir, capsys):
     assert payload["chirality"] == "L"
     assert payload["method"] == "ccd"
     assert payload["site"] == ""
+    assert payload["rotamer_count"] == 3
+    assert payload["rotamer_dihedrals"] == [
+        ["N", "CA", "CB", "OG"],
+        ["CA", "CB", "OG", "P"],
+        ["CB", "OG", "P", "O1P"],
+    ]
     assert payload["equivalent_to"] is None
     assert [atom["name"] for atom in payload["atoms"]] == [
         "CB",
@@ -693,6 +706,9 @@ def test_ccd_show_human_json_and_errors(workdir, capsys):
         "kind": "standard",
         "pdb_name": "ALA",
         "chirality": "L",
+        "rotamer_count": 0,
+        "rotamer_source": "none",
+        "rotamer_dihedrals": [],
     }
 
 
@@ -732,22 +748,22 @@ def test_ccd_validate_with_sequence_and_mmcif(workdir, capsys):
     assert payload["errors"] == 1
     assert payload["issues"][0]["code"] == "sequence_mismatch"
 
-    # Without -s the CCD component is not resolved automatically: it is
-    # reported as an unsupported-residue warning.
+    # Cached CCD components are recognized automatically without -s.
     code, stdout, stderr = run_cli(
         ["validate", str(pdb), "--json"] + FIXTURE_ARGS, capsys
     )
     assert code == 0
     payload = json.loads(stdout)
     assert payload["ok"] is True
-    assert payload["warnings"] >= 1
-    assert any(
+    assert payload["warnings"] == 0
+    assert not any(
         issue["code"] == "unsupported_residue" for issue in payload["issues"]
     )
     code, stdout, stderr = run_cli(
         ["validate", str(pdb), "--fail-on-warnings"] + FIXTURE_ARGS, capsys
     )
-    assert code == 1
+    assert code == 0
+    assert "Validation OK: 0 errors, 0 warnings" in stdout
 
 
 def test_ccd_append_and_terminal_restriction(workdir, capsys):
@@ -821,8 +837,11 @@ def test_ccd_append_and_terminal_restriction(workdir, capsys):
         code,
         stdout,
         stderr,
-        "Cannot append to C-terminal residue SEP",
+        "cannot append to C-terminal modified residue SEP",
+        "CCD key 'ccd:SEP'",
+        "parent A",
         "only the 20 standard amino acids can be extended",
+        "replace the terminal residue with a standard amino acid or extend a chain ending in one",
     )
     assert not out.exists()
 
@@ -1303,9 +1322,8 @@ def test_build_mmcif_flag_suffix_spec_and_manifest(workdir, capsys):
     assert code == 0
     assert stderr == ""
     text = explicit.read_text(encoding="utf-8")
-    assert text.startswith("data_")
-    assert "USER" not in text
-    assert "HEADER" not in text
+    assert text.startswith("#PCHEADER USER  Sequence : 1A-2K ")
+    assert "\ndata_" in text
     structure = MMCIFParser(QUIET=True).get_structure("t", str(explicit))
     assert [residue.get_resname().strip() for residue in structure[0]["A"]] == [
         "ALA",
@@ -1323,7 +1341,9 @@ def test_build_mmcif_flag_suffix_spec_and_manifest(workdir, capsys):
     )
     assert code == 0
     assert stderr == ""
-    assert inferred.read_text(encoding="utf-8").startswith("data_")
+    assert inferred.read_text(encoding="utf-8").startswith(
+        "#PCHEADER USER  Sequence : 1A-2K "
+    )
     assert residue_names(inferred) == ["ALA", "LYS"]
     assert json.loads(manifest2.read_text())["format"] == "mmcif"
 
@@ -1332,7 +1352,9 @@ def test_build_mmcif_flag_suffix_spec_and_manifest(workdir, capsys):
         ["build", "-s", "AK", "-o", str(suffix_mmcif)], capsys
     )
     assert code == 0
-    assert suffix_mmcif.read_text(encoding="utf-8").startswith("data_")
+    assert suffix_mmcif.read_text(encoding="utf-8").startswith(
+        "#PCHEADER USER  Sequence : 1A-2K "
+    )
 
     arbitrary = workdir / "custom.xyz"
     code, stdout, stderr = run_cli(
@@ -1358,7 +1380,9 @@ def test_build_mmcif_flag_suffix_spec_and_manifest(workdir, capsys):
     )
     code, stdout, stderr = run_cli(["build", "--spec", str(spec)], capsys)
     assert code == 0
-    assert spec_out.read_text(encoding="utf-8").startswith("data_")
+    assert spec_out.read_text(encoding="utf-8").startswith(
+        "#PCHEADER USER  Sequence : 1A-2K "
+    )
     assert json.loads(spec_manifest.read_text())["format"] == "mmcif"
 
     override_out = workdir / "override.cif"
@@ -1406,7 +1430,9 @@ def test_build_mmcif_atomic_mode_and_collision(workdir, capsys):
         ["build", "-s", "AK", "-o", str(out)], capsys
     )
     assert code == 0
-    assert out.read_text(encoding="utf-8").startswith("data_")
+    assert out.read_text(encoding="utf-8").startswith(
+        "#PCHEADER USER  Sequence : 1A-2K "
+    )
     assert (os.stat(str(out)).st_mode & 0o777) == 0o600
     assert [path.name for path in workdir.iterdir()] == ["out.cif"]
 
@@ -1524,8 +1550,9 @@ def test_append_mmcif_and_header_behavior(workdir, capsys):
     )
     assert code == 0
     assert stderr == ""
-    assert to_cif.read_text(encoding="utf-8").startswith("data_")
-    assert "USER" not in to_cif.read_text(encoding="utf-8")
+    cif_text = to_cif.read_text(encoding="utf-8")
+    assert cif_text.startswith("#PCHEADER USER  Sequence : 1A-2K ")
+    assert "\ndata_" in cif_text
     assert residue_names(to_cif) == ["ALA", "LYS", "LYS"]
 
     cif_input = build_ok(workdir, capsys, "input.cif", "AK")
@@ -1535,7 +1562,9 @@ def test_append_mmcif_and_header_behavior(workdir, capsys):
     )
     assert code == 0
     assert stderr == ""
-    assert cif_input.read_text(encoding="utf-8").startswith("data_")
+    assert cif_input.read_text(encoding="utf-8").startswith(
+        "#PCHEADER USER  Sequence : 1A-2K "
+    )
     assert residue_names(cif_input) == ["ALA", "LYS", "ALA"]
 
     to_pdb = workdir / "from_cif.pdb"
@@ -1545,7 +1574,9 @@ def test_append_mmcif_and_header_behavior(workdir, capsys):
     )
     assert code == 0
     assert stderr == ""
-    assert to_pdb.read_text(encoding="utf-8").startswith("ATOM")
+    assert to_pdb.read_text(encoding="utf-8").startswith(
+        "USER  Sequence : 1A-2K "
+    )
     assert residue_names(to_pdb) == ["ALA", "LYS", "ALA", "LYS"]
 
     explicit_pdb = workdir / "explicit.cif"
@@ -1956,9 +1987,18 @@ def test_multichain_models_mmcif_roundtrip_and_validation_calls(
     code, stdout, stderr = run_cli(["build", "--spec", str(spec)], capsys)
     assert code == 0
     assert stderr == ""
-    # All chains in model 0 are validated once; models are deep copies.
-    assert calls == [("A", 0), ("B", 0)]
-    assert cif.read_text(encoding="utf-8").startswith("data_")
+    # Every chain is validated on every model.
+    assert calls == [
+        ("A", 0),
+        ("A", 1),
+        ("A", 2),
+        ("B", 0),
+        ("B", 1),
+        ("B", 2),
+    ]
+    cif_text = cif.read_text(encoding="utf-8")
+    assert cif_text.startswith("#PCHEADER USER  Residues : ")
+    assert "\ndata_" in cif_text
     structure = parse_structure(cif)
     assert [model.id for model in structure.get_models()] == [0, 1, 2]
     assert [model.serial_num for model in structure.get_models()] == [1, 2, 3]
@@ -2344,7 +2384,7 @@ def test_multichain_spec_schema_errors(workdir, capsys):
                 ],
                 "output": str(out),
             },
-            "'chains[0]['secondary_structure']' must be a preset string",
+            "chains[0]['secondary_structure'] must be a preset string",
         ),
         (
             {
@@ -2780,7 +2820,7 @@ def test_append_header_preservation_default_opt_out_and_mmcif(workdir, capsys):
     assert code == 0
     assert out_body.read_text(encoding="utf-8").startswith("ATOM")
 
-    # mmCIF output never carries PDB header records.
+    # mmCIF output carries preserved header metadata as #PCHEADER comments.
     out_cif = workdir / "out_cif.cif"
     code, stdout, stderr = run_cli(
         ["append", "-i", str(input_pdb), "-o", str(out_cif), "-s", "K"],
@@ -2788,9 +2828,9 @@ def test_append_header_preservation_default_opt_out_and_mmcif(workdir, capsys):
     )
     assert code == 0
     cif_text = out_cif.read_text(encoding="utf-8")
-    assert cif_text.startswith("data_")
-    assert "USER  CustomHeader" not in cif_text
-    assert "REMARK" not in cif_text
+    assert cif_text.startswith("#PCHEADER HEADER    TEST HEADER")
+    assert "#PCHEADER REMARK   1 synthetic remark" in cif_text
+    assert "#PCHEADER USER  CustomHeader : preserved value" in cif_text
 
     # Preserved input header is not rewritten with new Map/Residues entries
     # when appending a CCD residue.
@@ -2870,7 +2910,8 @@ def test_help_lists_new_flags_and_ccd_documentation(capsys):
 
     code, stdout, stderr = run_cli(["append", "--help"], capsys)
     assert code == 0
-    assert "--insert" not in stdout
+    for flag in ("--insert-after", "--rewrite-header", "--model"):
+        assert flag in stdout
 
 
 def test_list_accepts_ccd_flags_harmlessly(workdir, capsys):

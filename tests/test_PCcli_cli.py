@@ -999,7 +999,7 @@ def test_build_spec_residue_errors(workdir, capsys, residues, expected):
         (["a", "b", "l"], "expected 2, got 3"),
         (["a", ["x", 0]], "secondary_structure[1]"),
         (["a", "z"], "secondary_structure[1] must be one of"),
-        ("alpha", "ss must be one of"),
+        ("alpha", "'secondary_structure' must be one of"),
     ],
 )
 def test_build_spec_secondary_structure_errors(
@@ -1915,22 +1915,30 @@ def test_list_and_show_custom_residue_file(workdir, capsys):
     assert set(payload.keys()) == {
         "key",
         "source",
+        "kind",
         "pdb_name",
         "parent",
         "chirality",
         "method",
         "site",
         "atoms",
+        "rotamer_count",
+        "rotamer_source",
+        "rotamer_dihedrals",
         "provenance",
         "equivalent_to",
     }
     assert payload["key"] == "custom:MYRES"
     assert payload["source"] == "custom"
+    assert payload["kind"] == "custom"
     assert payload["pdb_name"] == "MYR"
     assert payload["parent"] == "K"
     assert payload["method"] == "custom"
     assert payload["site"] == ""
     assert payload["equivalent_to"] is None
+    assert payload["rotamer_count"] == 4
+    assert payload["rotamer_source"] == "parent"
+    assert payload["rotamer_dihedrals"] == []
     assert [atom["name"] for atom in payload["atoms"]] == ["CB", "CG"]
     assert payload["provenance"] == {
         "mode": "user",
@@ -3052,6 +3060,9 @@ def test_show_standard_human_and_json(workdir, capsys):
         "kind": "standard",
         "pdb_name": "ALA",
         "chirality": "L",
+        "rotamer_count": 0,
+        "rotamer_source": "none",
+        "rotamer_dihedrals": [],
     }
 
     code, stdout, stderr = run_cli(["show", "a", "--json"], capsys)
@@ -3062,6 +3073,9 @@ def test_show_standard_human_and_json(workdir, capsys):
         "kind": "standard",
         "pdb_name": "ALA",
         "chirality": "D",
+        "rotamer_count": 0,
+        "rotamer_source": "none",
+        "rotamer_dihedrals": [],
     }
 
 

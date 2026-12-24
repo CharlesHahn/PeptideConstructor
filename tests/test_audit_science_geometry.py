@@ -131,8 +131,10 @@ def _check_trp(coords: dict[str, np.ndarray], context: str = "") -> None:
 def _check_leu(coords: dict[str, np.ndarray], context: str = "") -> None:
     assert _angle(coords, "CA", "CB", "CG") == pytest.approx(109.5, abs=0.2), context
     assert _angle(coords, "CD1", "CG", "CD2") == pytest.approx(109.5, abs=0.2), context
-    assert _angle(coords, "CB", "CG", "CD1") == pytest.approx(110.27, abs=0.2), context
-    assert _angle(coords, "CB", "CG", "CD2") == pytest.approx(110.58, abs=0.2), context
+    assert _angle(coords, "CB", "CG", "CD1") == pytest.approx(109.5, abs=0.2), context
+    assert _angle(coords, "CB", "CG", "CD2") == pytest.approx(109.5008, abs=0.2), context
+    assert _distance(coords, "N", "CD1") > 4.0, context
+    assert _distance(coords, "N", "CD2") > 3.4, context
 
 
 def test_lys_sidechain_geometry_matches_ccd_ideal():
@@ -179,19 +181,27 @@ def test_leu_tetrahedral_geometry_and_rotamer_api():
     assert isinstance(g, Geometry.LeuGeo)
     assert isinstance(gd, Geometry.DLeuGeo)
     assert g.CA_CB_CG_angle == gd.CA_CB_CG_angle == 109.5
-    assert g.CA_CB_CG_CD2_diangle == 53.69
-    assert gd.CA_CB_CG_CD2_diangle == -53.69
+    assert g.CB_CG_CD1_angle == gd.CB_CG_CD1_angle == 109.5
+    assert g.CB_CG_CD2_angle == gd.CB_CG_CD2_angle == 109.5008
+    assert g.CA_CB_CG_CD1_diangle == 179.9853
+    assert gd.CA_CB_CG_CD1_diangle == -179.9853
+    assert g.CA_CB_CG_CD2_diangle == -59.9229
+    assert gd.CA_CB_CG_CD2_diangle == 59.9229
 
-    g.inputRotamers([-60.0, 180.0, 60.0])
+    delta = -10.0
+    g.inputRotamers([-60.0, 179.9853 + delta, -59.9229 + delta])
     assert g.N_CA_CB_CG_diangle == -60.0
-    assert g.CA_CB_CG_CD1_diangle == 180.0
-    assert g.CA_CB_CG_CD2_diangle == 60.0
+    assert g.CA_CB_CG_CD1_diangle == pytest.approx(169.9853)
+    assert g.CA_CB_CG_CD2_diangle == pytest.approx(-69.9229)
+
+    with pytest.raises(ValueError, match="share one rotation axis"):
+        geometry("L").inputRotamers([-60.0, 180.0, 60.0])
 
     untouched = geometry("L")
     untouched.inputRotamers([10.0, 20.0])
     assert untouched.N_CA_CB_CG_diangle == -60.1
-    assert untouched.CA_CB_CG_CD1_diangle == 174.9
-    assert untouched.CA_CB_CG_CD2_diangle == 53.69
+    assert untouched.CA_CB_CG_CD1_diangle == 179.9853
+    assert untouched.CA_CB_CG_CD2_diangle == -59.9229
 
 
 def test_corrected_geometries_have_exact_d_l_mirrors():
@@ -304,11 +314,12 @@ def test_library_parent_specs_embed_corrected_geometry(catalog):
             assert specs[atom_name]["angle"] == pytest.approx(angle, abs=1e-6)
     for key in ("L", "l"):
         specs = _spec_map(parents[key])
+        sign = 1.0 if key == "L" else -1.0
         assert specs["CG"]["angle"] == pytest.approx(109.5, abs=1e-6)
-        expected_cd1 = 174.9 if key == "L" else -174.9
-        assert specs["CD1"]["dihedral"] == pytest.approx(expected_cd1, abs=1e-6)
-        expected_cd2 = 53.69 if key == "L" else -53.69
-        assert specs["CD2"]["dihedral"] == pytest.approx(expected_cd2, abs=1e-6)
+        assert specs["CD1"]["angle"] == pytest.approx(109.5, abs=1e-6)
+        assert specs["CD2"]["angle"] == pytest.approx(109.5008, abs=1e-6)
+        assert specs["CD1"]["dihedral"] == pytest.approx(sign * 179.9853, abs=1e-6)
+        assert specs["CD2"]["dihedral"] == pytest.approx(sign * -59.9229, abs=1e-6)
 
     for key in ("K:acetylation", "K:methylation"):
         notes = catalog["products"][key]["provenance"]["notes"].lower()

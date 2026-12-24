@@ -21,8 +21,15 @@ The script reads standard parent geometry from the existing
 CCD reference internal coordinates (SEP, TPO, PTR, TYS, ALY, MLY, CSO, MHO,
 CIR) were computed once from wwPDB Chemical Component Dictionary ideal
 coordinates fetched in memory from
-``https://files.rcsb.org/ligands/view/<CCD_ID>.cif`` on 2026-12-18.  No raw CCD
-files are stored.
+``https://files.rcsb.org/ligands/view/<CCD_ID>.cif`` on 2026-12-18.  Live CIR
+connectivity is CA-C3-C4-C5-N6-C7(=O7)-N8, mapping to parent Arg as
+C3~CB, C4~CG, C5~CD, N6~NE, C7~CZ, O7~O1, N8~NH2; the CIR O7 and N8
+internal coordinates use the bonded C5-N6-C7 reference (not the nonbonded
+C4-N6 improper).  No raw CCD
+files are stored.  Standard parent Leu side-chain CD1/CD2 geometry in
+``Geometry.py`` was aligned with the live CCD LEU ideal internal geometry
+(CB-CG-CD1/CD2 109.5/109.5008 deg, CA-CB-CG-CD1/CD2 179.9853/-59.9229 deg,
+CD1-CG-CD2 ~109.52 deg, N...CD2 ~3.50 A).
 
 Optional live verification of the embedded CCD-derived constants and standard
 parent connectivity (requires network access; does not write any extra files)::
@@ -529,9 +536,22 @@ CCD_REFERENCE_VALUES: Dict[str, Dict[str, Any]] = {
     },
     "CIR": {
         "url": "https://files.rcsb.org/ligands/view/CIR.cif",
+        # Live CIR connectivity is CA-C3-C4-C5-N6-C7(=O7)-N8.  Mapping to
+        # parent Arg: C3~CB, C4~CG, C5~CD, N6~NE, C7~CZ, O7~O1, N8~NH2.
+        # O7/N8 internal coordinates use the bonded C5-N6-C7 reference
+        # (the nonbonded C4-N6 improper dihedral is not used).
+        "atom_mapping": {
+            "C3": "CB",
+            "C4": "CG",
+            "C5": "CD",
+            "N6": "NE",
+            "C7": "CZ",
+            "O7": "O1",
+            "N8": "NH2",
+        },
         "atoms": {
-            "O7": ("C4", "N6", "C7", "O7", 1.215, 119.988, 0.059),
-            "N8": ("C4", "N6", "C7", "N8", 1.347, 119.959, -179.940),
+            "O7": ("C5", "N6", "C7", "O7", 1.215, 119.988, 0.009),
+            "N8": ("C5", "N6", "C7", "N8", 1.347, 119.959, -179.990),
         },
     },
 }
@@ -565,26 +585,51 @@ CARBOXYL_SULFATE_ANCHOR_DIHEDRAL = -90.0
 # carboxyl planar (C2-C3-O 120 deg, C3-O2/O3 1.25 A).
 MALONYL_TERMINAL_O_DIHEDRALS = (90.0, -90.0)
 
+# Carboxymethyl terminal carboxyl torsion about C1-C2 (O1/O2 dihedrals
+# relative to anchor-C1-C2): 90/-90 deg keeps the carboxyl planar while
+# avoiding anchor...O1 close contacts, analogous to the malonyl rotation.
+CARBOXYMETHYL_O_DIHEDRALS = (90.0, -90.0)
+
+# Ser/Thr O-acyl (formyl/acetyl/carbamoyl/malonyl) ester-like anchor:
+# a standard ester C-O-C angle of 118 deg (wider than the 112 deg ether
+# default) with the planar s-trans O1/C2(N1) dihedrals 180/0 deg avoids
+# CB...O1 and Thr CG2...O1 close contacts while keeping the acyl group planar.
+SER_THR_ACYL_ANCHOR_ANGLE = 118.0
+SER_THR_ACYL_O1_DIHEDRAL = 180.0
+
 # Phenolic Tyr acyl/malonyl anchor torsion (CE1-CZ-OH-C1): 90 deg twists the
-# ester carbonyl out of the phenyl plane to avoid ortho ring contacts; O1 is
-# flipped to 180 deg (C2/N1 to its opposite side) for the same reason.
+# ester carbonyl out of the phenyl plane to avoid ortho ring contacts; the
+# aryl C-O-C angle is 121 deg (instead of the 118 deg phenol default) and O1
+# is flipped to 180 deg (C2/N1 to its opposite side) for the same reason.
 TYR_ACYL_ANCHOR_DIHEDRAL = 90.0
+TYR_ACYL_ANCHOR_ANGLE = 121.0
 TYR_ACYL_O1_DIHEDRAL = 180.0
 
 # His ND1 / Trp NE1 benzyl and carboxymethyl C1-C2 torsion: 120 deg instead
 # of 180 deg avoids close contact with the imidazole/indole ring.
 RING_N_C1_C2_DIHEDRAL = 120.0
 
+# His ND1 / Trp NE1 N-acyl (pyrrole-like aromatic N) products: twist the acyl
+# group 90 deg about the N-C1 bond so O1 and its opposite substituent occupy
+# 90/-90 deg instead of 0/180 deg.  This keeps the local acyl group planar and
+# avoids CB/CG/ring close contacts.
+RING_N_ACYL_O1_DIHEDRAL = 90.0
+
 # Asn/Gln N-acyl (imide) anchor C-N-C angle and carbonyl orientation.  Imide
-# N-C-N angles are wider than 120 deg; 128 deg with O1 at 180 deg (C2/N1 at
+# N-C-N angles are wider than 120 deg; 130 deg with O1 at 180 deg (C2/N1 at
 # 0 deg) keeps the imide planar and avoids OD1/OE1...O1/C2/N1 close contacts.
-IMIDE_ACYL_ANCHOR_ANGLE = 128.0
+IMIDE_ACYL_ANCHOR_ANGLE = 130.0
 IMIDE_ACYL_O1_DIHEDRAL = 180.0
 
-# Arg N-acylguanidine anchor CZ-NH1-C1 angle and carbonyl orientation: 130 deg
+# Arg N-acylguanidine anchor CZ-NH1-C1 angle and carbonyl orientation: 132 deg
 # keeps the guanidinium/acyl planes while avoiding O1/C2/N1...NH2 contacts.
-ACYLGUANIDINE_ANCHOR_ANGLE = 130.0
+ACYLGUANIDINE_ANCHOR_ANGLE = 132.0
 ACYLGUANIDINE_O1_DIHEDRAL = 180.0
+
+# Arg NH1 sulfation: rotate the TYS-derived sulfate about the NH1-S1 bond by
+# +105 deg (O1/O2/O3 dihedrals relative to CZ-NH1-S1) to avoid the
+# NH2...O2 close contact while retaining TYS S-O lengths and angles.
+ARG_SULFATE_O_ROTATION_DEG = 105.0
 
 # Lys NZ template formyl/carbamoyl/malonyl: use standard planar amide-like
 # C-N-C angle 120 deg and O1 anti to CE (180 deg; C2/N1 at 0 deg) to avoid
@@ -592,6 +637,13 @@ ACYLGUANIDINE_O1_DIHEDRAL = 180.0
 # their ALY/MLY local constants.
 LYS_TEMPLATE_ACYL_ANCHOR_ANGLE = 120.0
 LYS_TEMPLATE_ACYL_O1_DIHEDRAL = 180.0
+
+# C-H substitution at CH2 sites: the more negative tetrahedral missing-H
+# candidate is selected by default; for Asp/Asn/Glu CB the alternate (more
+# positive) candidate is selected because it reduces the worst short
+# parent-substituent contact (the default epimer's closest parent contact is
+# OD2 in Asp, ND2 in Asn and OE1 in Glu).
+CH2_ALTERNATE_EPIMER_SITES = {("D", "CB"), ("N", "CB"), ("E", "CB")}
 
 # Met sulfonium (methylation/ethylation): C-S-C angles 100.61 (parent
 # CG-SD-CE), 104.0 (CG-SD-C1) and 106.36 (CE-SD-C1) deg instead of 116.69 deg
@@ -975,13 +1027,15 @@ def _acyl_anchor_geometry(
 ) -> Tuple[Optional[float], Optional[float]]:
     """Return (angle, dihedral) overrides for the first acyl C1 attachment."""
     if parent_key == "Y" and site == "OH":
-        return None, TYR_ACYL_ANCHOR_DIHEDRAL
+        return TYR_ACYL_ANCHOR_ANGLE, TYR_ACYL_ANCHOR_DIHEDRAL
     if (parent_key, site) in {("N", "ND2"), ("Q", "NE2")}:
         return IMIDE_ACYL_ANCHOR_ANGLE, None
     if (parent_key, site) == ("R", "NH1"):
         return ACYLGUANIDINE_ANCHOR_ANGLE, None
     if (parent_key, site) == ("K", "NZ"):
         return LYS_TEMPLATE_ACYL_ANCHOR_ANGLE, None
+    if (parent_key, site) in {("S", "OG"), ("T", "OG1")}:
+        return SER_THR_ACYL_ANCHOR_ANGLE, None
     return None, None
 
 
@@ -993,6 +1047,10 @@ def _acyl_o1_dihedral(parent_key: str, site: str) -> float:
         ("Q", "NE2"): IMIDE_ACYL_O1_DIHEDRAL,
         ("R", "NH1"): ACYLGUANIDINE_O1_DIHEDRAL,
         ("K", "NZ"): LYS_TEMPLATE_ACYL_O1_DIHEDRAL,
+        ("H", "ND1"): RING_N_ACYL_O1_DIHEDRAL,
+        ("W", "NE1"): RING_N_ACYL_O1_DIHEDRAL,
+        ("S", "OG"): SER_THR_ACYL_O1_DIHEDRAL,
+        ("T", "OG1"): SER_THR_ACYL_O1_DIHEDRAL,
     }
     return special_sites.get((parent_key, site), 0.0)
 
@@ -1088,8 +1146,12 @@ def _build_ch_product(parent_key: str, method: str, site: str, parent_specs: Seq
             )
             candidates.append((dih, target))
         # Deterministic single-epimer choice: the candidate with the more
-        # negative dihedral(refA-refB-site-X).
-        chosen_target = min(candidates, key=lambda item: item[0])[1]
+        # negative dihedral(refA-refB-site-X), except Asp/Asn/Glu CB where the
+        # alternate (more positive) candidate is used because it reduces the
+        # worst short parent-substituent contact (default epimer's closest
+        # parent contact: Asp OD2, Asn ND2, Glu OE1).
+        chooser = max if (parent_key, site) in CH2_ALTERNATE_EPIMER_SITES else min
+        chosen_target = chooser(candidates, key=lambda item: item[0])[1]
         builder.append_from_target(subst["name"], subst["element"], refs, chosen_target)
     elif site_class == "methyl":
         builder.append(
@@ -1194,8 +1256,9 @@ def build_L_product_atoms(
             builder.append("C2", "C", refs1, 1.52, 112.0, dih_c2)
             anchor = builder.site_info(site)["refs"][2]
             refs2 = (anchor, "C1", "C2")
-            builder.append("O1", "O", refs2, 1.25, 120.0, 0.0)
-            builder.append("O2", "O", refs2, 1.25, 120.0, 180.0)
+            o1_dihedral, o2_dihedral = CARBOXYMETHYL_O_DIHEDRALS
+            builder.append("O1", "O", refs2, 1.25, 120.0, o1_dihedral)
+            builder.append("O2", "O", refs2, 1.25, 120.0, o2_dihedral)
 
         elif method == "carbamoylation":
             length = {"O": 1.35, "N": 1.35, "S": 1.78}[anchor_elem]
@@ -1297,16 +1360,23 @@ def build_L_product_atoms(
                     site, "S1", "S", length, angle=angle, dihedral=anchor_dihedral
                 )
                 refs = builder.child_refs(site, "S1")
-                builder.append("O1", "O", refs, 1.421, 106.406, -171.465)
-                builder.append("O2", "O", refs, 1.421, 106.378, -38.482)
-                builder.append("O3", "O", refs, 1.522, 107.190, 75.042)
+                rotation = ARG_SULFATE_O_ROTATION_DEG if parent_key == "R" else 0.0
+                builder.append("O1", "O", refs, 1.421, 106.406, wrap_dihedral(-171.465 + rotation))
+                builder.append("O2", "O", refs, 1.421, 106.378, wrap_dihedral(-38.482 + rotation))
+                builder.append("O3", "O", refs, 1.522, 107.190, wrap_dihedral(75.042 + rotation))
         return builder.specs
 
     if method == "citrullination":
         if parent_key != "R":
             raise ValueError("Citrullination only applies to Arg")
+        # Derive CZ-O1 from the bonded CIR C5-N6-C7-O7 reference
+        # (= parent CD-NE-CZ-O1); the nonbonded C4-N6 improper is not used.
+        cir_o7 = CCD_REFERENCE_VALUES["CIR"]["atoms"]["O7"]
+        cir_c5, cir_n6, cir_c7, _, o7_length, o7_angle, o7_dihedral = cir_o7
+        if (cir_c5, cir_n6, cir_c7) != ("C5", "N6", "C7"):
+            raise AssertionError("CIR O7 reference must use bonded C5-N6-C7")
         builder = LProductBuilder(parent_key, parent_specs, exclude={"NH1"})
-        builder.append("O1", "O", ("CD", "NE", "CZ"), 1.215, 119.988, 0.059)
+        builder.append("O1", "O", ("CD", "NE", "CZ"), o7_length, o7_angle, o7_dihedral)
         return builder.specs
 
     if method == "oxidation":
@@ -1363,9 +1433,11 @@ METHOD_METADATA: Dict[str, Dict[str, Any]] = {
         "reference_ccd": None,
         "notes": (
             "Explicit standard covalent geometry templates (X-C=O planar formyl group); no CCD "
-            "extraction. Tyr OH uses anchor torsion 90 deg with O1 at 180 deg; Asn/Gln imide "
-            "anchor C-N-C angle 128 deg, Arg N-acylguanidine 130 deg and Lys NZ template 120 deg "
-            "with O1 at 180 deg, avoiding close contacts while keeping planar carbonyls."
+            "extraction. Tyr OH uses anchor torsion 90 deg, anchor angle 121 deg and O1 at 180 deg; "
+            "Ser/Thr O-formyl use anchor angle 118 deg with O1 at 180 deg and His ND1/Trp NE1 "
+            "N-formyl twist 90 deg about N-C1 (O1 at 90 deg); Asn/Gln imide anchor C-N-C angle "
+            "130 deg, Arg N-acylguanidine 132 deg and Lys NZ template 120 deg with O1 at 180 deg, "
+            "avoiding close contacts while keeping planar carbonyls."
         ),
     },
     "acetylation": {
@@ -1375,9 +1447,11 @@ METHOD_METADATA: Dict[str, Dict[str, Any]] = {
         "notes": (
             "Lys NZ acetyl internal geometry taken from CCD ALY (N-acetyl-L-lysine; CH->C1, OH->O1, CH3->C2). "
             "Other sites use a standard acetyl template (planar carbonyl, O1/C2 at 0/180 deg by "
-            "default) adapted to O/S/sp2-N anchors; Tyr OH uses anchor torsion 90 deg with O1/C2 "
-            "at 180/0 deg, and Asn/Gln imide / Arg N-acylguanidine anchors use widened C-N-C "
-            "angles 128/130 deg with O1/C2 at 180/0 deg."
+            "default) adapted to O/S/sp2-N anchors; Tyr OH uses anchor torsion 90 deg, anchor "
+            "angle 121 deg and O1/C2 at 180/0 deg; Ser/Thr O-acetyl use anchor angle 118 deg with "
+            "O1/C2 at 180/0 deg (planar s-trans ester); His ND1/Trp NE1 N-acetyl are twisted 90 deg "
+            "about N-C1 (O1/C2 at 90/-90 deg); and Asn/Gln imide / Arg N-acylguanidine anchors use "
+            "widened C-N-C angles 130/132 deg with O1/C2 at 180/0 deg."
         ),
     },
     "carboxymethylation": {
@@ -1386,6 +1460,9 @@ METHOD_METADATA: Dict[str, Dict[str, Any]] = {
         "reference_ccd": None,
         "notes": (
             "Explicit standard covalent geometry templates; no CCD ideal-coordinate extraction. "
+            "The terminal carboxyl is rotated about C1-C2 so O1/O2 dihedrals relative to "
+            "anchor-C1-C2 are 90.0/-90.0 deg (instead of 0.0/180.0 deg), keeping the carboxyl "
+            "planar and avoiding anchor...O1 close contact. "
             "For Trp NE1 and His ND1 the C1-C2 torsion is 120 deg instead of 180 deg to avoid a "
             "close contact with the indole/imidazole ring."
         ),
@@ -1397,9 +1474,12 @@ METHOD_METADATA: Dict[str, Dict[str, Any]] = {
         "notes": (
             "Explicit standard covalent geometry templates (planar -C(=O)NH2). "
             "CCD KCX is N6-carboxylysine (carboxylate), not a carbamoyl residue, and was not used "
-            "as a template. Tyr OH uses anchor torsion 90 deg with O1 at 180 deg; Asn/Gln imide "
-            "anchor C-N-C angle 128 deg, Arg N-acylguanidine 130 deg and Lys NZ template 120 deg "
-            "with O1 at 180 deg, avoiding close contacts while keeping planar carbonyls."
+            "as a template. Tyr OH uses anchor torsion 90 deg, anchor angle 121 deg and O1 at "
+            "180 deg; Ser/Thr O-carbamoyl use anchor angle 118 deg with O1/N1 at 180/0 deg; "
+            "His ND1/Trp NE1 N-carbamoyl are twisted 90 deg about N-C1 (O1/N1 at 90/-90 deg); "
+            "Asn/Gln imide anchor C-N-C angle 130 deg, Arg N-acylguanidine 132 deg and Lys NZ "
+            "template 120 deg with O1 at 180 deg, avoiding close contacts while keeping planar "
+            "carbonyls."
         ),
     },
     "phosphorylation": {
@@ -1422,7 +1502,10 @@ METHOD_METADATA: Dict[str, Dict[str, Any]] = {
         "notes": (
             "Tyr O-sulfate internal geometry extracted from CCD TYS ideal coordinates. "
             "S/T/K/R/H/D/E sites use standard anchor-S bonds with TYS-derived relative O/S geometry; "
-            "not individually CCD-extracted. Asp OD2/Glu OE2 O-sulfation localizes the carboxyl group "
+            "not individually CCD-extracted. For Arg NH1 the TYS-derived sulfate group is rotated "
+            "+105 deg about the NH1-S1 bond (O1/O2/O3 dihedrals -66.465/66.518/-179.958 deg relative "
+            "to CZ-NH1-S1 instead of TYS -171.465/-38.482/75.042 deg) to avoid NH2...O2 close contact "
+            "while retaining TYS S-O lengths and angles. Asp OD2/Glu OE2 O-sulfation localizes the carboxyl group "
             "(C=O 1.23 A, C-O 1.35 A, planar 125/112 deg) and uses a -90 deg anchor-S torsion "
             "(CB-CG-OD2-S1 / CG-CD-OE2-S1) to avoid O2...OD1/OE1 close contact while retaining "
             "the TYS-derived relative O/S geometry."
@@ -1436,9 +1519,11 @@ METHOD_METADATA: Dict[str, Dict[str, Any]] = {
             "Explicit standard covalent geometry templates; no CCD ideal-coordinate extraction. "
             "The terminal carboxyl is rotated about C2-C3 so O2/O3 dihedrals relative to C1-C2-C3 "
             "are 90/-90 deg (instead of 0/180 deg), keeping the carboxyl planar and raising the "
-            "minimum O1...O2/O3 distance to about 3.26 A; Tyr OH uses anchor torsion 90 deg with "
-            "O1 at 180 deg, and Asn/Gln imide / Lys NZ anchors use angles 128/120 deg with O1 at "
-            "180 deg."
+            "minimum O1...O2/O3 distance to about 3.26 A; Tyr OH uses anchor torsion 90 deg, "
+            "anchor angle 121 deg and O1 at 180 deg; Ser/Thr O-malonyl use anchor angle 118 deg "
+            "with O1/C2 at 180/0 deg; His ND1/Trp NE1 N-malonyl are twisted 90 deg about N-C1 "
+            "(O1/C2 at 90/-90 deg); and Asn/Gln imide / Lys NZ anchors use angles 130/120 deg "
+            "with O1 at 180 deg."
         ),
     },
     "benzylation": {
@@ -1460,8 +1545,11 @@ METHOD_METADATA: Dict[str, Dict[str, Any]] = {
             "C-H substitution: aromatic sites use the in-plane outward missing-H direction; "
             "aliphatic sites use a tetrahedral missing-H direction derived from parent heavy-atom geometry. "
             "C-O lengths are standard (1.36 A aromatic, 1.42 A aliphatic). For CH2 sites two symmetry-related "
-            "tetrahedral directions exist; the candidate with the more negative dihedral (refA-refB-site-X) "
-            "is chosen deterministically, yielding one epimer only (no biological stereospecificity implied). "
+            "tetrahedral directions exist; in the L template the candidate with the more negative dihedral "
+            "(refA-refB-site-X) is chosen deterministically, except Asp/Asn/Glu CB where the opposite "
+            "(more positive in the L template) candidate is chosen to reduce the worst short "
+            "parent-substituent contact (the default epimer's closest parent contact is OD2 in Asp, "
+            "ND2 in Asn and OE1 in Glu); one epimer only (no biological stereospecificity implied). "
             "Ala CB hydroxylation is aliased to standard Ser; Ser/Cys are excluded from C-H methods. "
             "No CCD extraction."
         ),
@@ -1473,8 +1561,11 @@ METHOD_METADATA: Dict[str, Dict[str, Any]] = {
         "notes": (
             "C-H substitution using the parent-geometry missing-H direction (aromatic in-plane outward; "
             "aliphatic tetrahedral); standard C-F lengths 1.35 A aromatic / 1.39 A aliphatic. "
-            "For CH2 sites the more negative dihedral candidate is chosen deterministically (one epimer; "
-            "no biological stereospecificity implied). No CCD extraction."
+            "For CH2 sites the more negative dihedral candidate is chosen in the L template by default, "
+            "except Asp/Asn/Glu CB where the opposite (more positive in the L template) candidate is "
+            "chosen to reduce the worst short parent-substituent contact (the default epimer's closest "
+            "parent contact is OD2 in Asp, ND2 in Asn and OE1 in Glu); one epimer only (no biological "
+            "stereospecificity implied). No CCD extraction."
         ),
     },
     "chlorination": {
@@ -1484,7 +1575,10 @@ METHOD_METADATA: Dict[str, Dict[str, Any]] = {
         "notes": (
             "C-H substitution using the parent-geometry missing-H direction; standard C-Cl lengths "
             "1.73 A aromatic / 1.77 A aliphatic; element symbol CL. For CH2 sites the more negative "
-            "dihedral candidate is chosen deterministically (one epimer; no biological stereospecificity implied). "
+            "dihedral candidate is chosen in the L template by default, except Asp/Asn/Glu CB where the "
+            "opposite (more positive in the L template) candidate is chosen to reduce the worst short "
+            "parent-substituent contact (the default epimer's closest parent contact is OD2 in Asp, "
+            "ND2 in Asn and OE1 in Glu); one epimer only (no biological stereospecificity implied). "
             "No CCD extraction."
         ),
     },
@@ -1495,7 +1589,10 @@ METHOD_METADATA: Dict[str, Dict[str, Any]] = {
         "notes": (
             "C-H substitution using the parent-geometry missing-H direction; standard C-Br lengths "
             "1.88 A aromatic / 1.94 A aliphatic; element symbol BR. For CH2 sites the more negative "
-            "dihedral candidate is chosen deterministically (one epimer; no biological stereospecificity implied). "
+            "dihedral candidate is chosen in the L template by default, except Asp/Asn/Glu CB where the "
+            "opposite (more positive in the L template) candidate is chosen to reduce the worst short "
+            "parent-substituent contact (the default epimer's closest parent contact is OD2 in Asp, "
+            "ND2 in Asn and OE1 in Glu); one epimer only (no biological stereospecificity implied). "
             "No CCD extraction."
         ),
     },
@@ -1506,7 +1603,10 @@ METHOD_METADATA: Dict[str, Dict[str, Any]] = {
         "notes": (
             "C-H substitution using the parent-geometry missing-H direction; standard C-I lengths "
             "2.08 A aromatic / 2.14 A aliphatic. For CH2 sites the more negative dihedral candidate "
-            "is chosen deterministically (one epimer; no biological stereospecificity implied). "
+            "is chosen in the L template by default, except Asp/Asn/Glu CB where the opposite "
+            "(more positive in the L template) candidate is chosen to reduce the worst short "
+            "parent-substituent contact (the default epimer's closest parent contact is OD2 in Asp, "
+            "ND2 in Asn and OE1 in Glu); one epimer only (no biological stereospecificity implied). "
             "No CCD extraction."
         ),
     },
@@ -1536,9 +1636,15 @@ METHOD_METADATA: Dict[str, Dict[str, Any]] = {
         "source": "ccd_reference",
         "reference_ccd": "CIR",
         "notes": (
-            "CZ-O1 internal geometry taken from CCD CIR ideal coordinates (C4~CD, N6~NE, C7~CZ, O7~O1; "
-            "CIR N8~NH2 matches the retained parent NH2). Parent Arg NH1 is omitted; O1 is named O1 to avoid "
-            "collision with backbone O. CZ-O1 1.215 A, NE-CZ-O1 119.988 deg, CD-NE-CZ-O1 0.059 deg."
+            "CZ-O1 internal geometry taken from CCD CIR ideal coordinates "
+            "(C3~CB, C4~CG, C5~CD, N6~NE, C7~CZ, O7~O1, N8~NH2; CIR connectivity "
+            "CA-C3-C4-C5-N6-C7(=O7)-N8). O7 internal parameters use the bonded "
+            "C5-N6-C7-O7 reference (parent CD-NE-CZ-O1). "
+            "The retained parent NH2 is geometrically equivalent to CCD CIR N8 and trans-oriented to O1; "
+            "the retained parent NH2 constants (1.33 A, 119.63 deg, -180.0 deg) differ slightly from the "
+            "rounded CCD CIR N8 values (1.347 A, 119.959 deg, -179.990 deg). Parent Arg NH1 is omitted; "
+            "O1 is named O1 to avoid collision with backbone O. CZ-O1 1.215 A, NE-CZ-O1 119.988 deg, "
+            "CD-NE-CZ-O1 0.009 deg."
         ),
     },
     "oxidation": {
@@ -1599,25 +1705,26 @@ def product_provenance(parent_key: str, method: str, site: str) -> Tuple[str, st
         if parent_key == "Y" and site == "OH":
             return (
                 " For Tyr OH the C1 anchor torsion CE1-CZ-OH-C1 is 90.0 deg (instead of 180.0 deg) "
-                "to twist the ester out of the phenyl plane, and O1 and its opposite acyl "
-                "substituent (C2 or N1) use dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, "
-                "avoiding O1...CE2 and ortho ring contacts."
+                "to twist the ester out of the phenyl plane, the anchor angle CZ-OH-C1 is 121.0 deg "
+                "(instead of 118.0 deg), and O1 and its opposite acyl substituent (C2 or N1) use "
+                "dihedrals 180.0/0.0 deg instead of 0.0/180.0 deg, avoiding O1...CE2, CZ...C2/N1 "
+                "and ortho ring contacts."
             )
         if (parent_key, site) in {("N", "ND2"), ("Q", "NE2")}:
             anchor = "CG-ND2" if parent_key == "N" else "CD-NE2"
             oxygen = "OD1" if parent_key == "N" else "OE1"
             return (
                 f" For {parent_key} {site} the imide anchor angle {anchor}-C1 is widened to "
-                "128.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals "
+                "130.0 deg and O1 and its opposite acyl substituent (C2 or N1) use dihedrals "
                 f"180.0/0.0 deg instead of 0.0/180.0 deg, keeping the carbonyl planar and "
-                f"avoiding {oxygen}...O1 close contact."
+                f"avoiding {oxygen}...O1/C2/N1 close contacts."
             )
         if (parent_key, site) == ("R", "NH1"):
             return (
-                " For Arg NH1 the N-acylguanidine anchor angle CZ-NH1-C1 is widened to 130.0 deg "
+                " For Arg NH1 the N-acylguanidine anchor angle CZ-NH1-C1 is widened to 132.0 deg "
                 "and O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg "
                 "instead of 0.0/180.0 deg, keeping the carbonyl and guanidinium planes while "
-                "avoiding O1...NH2 close contact."
+                "avoiding O1/C2/N1...NH2 close contacts."
             )
         if (parent_key, site) == ("K", "NZ"):
             return (
@@ -1625,6 +1732,29 @@ def product_provenance(parent_key: str, method: str, site: str) -> Tuple[str, st
                 "O1 and its opposite acyl substituent (C2 or N1) use dihedrals 180.0/0.0 deg "
                 "instead of 0.0/180.0 deg, keeping the carbonyl planar and avoiding O1...CE close "
                 "contact; K acetylation/methylation retain their ALY/MLY CCD-derived dihedrals."
+            )
+        if (parent_key, site) in {("H", "ND1"), ("W", "NE1")}:
+            residue = "His" if parent_key == "H" else "Trp"
+            return (
+                f" For {residue} {site} N-acyl products the acyl group is twisted 90.0 deg about "
+                "the N-C1 bond (O1 and its opposite acyl substituent use dihedrals 90.0/-90.0 deg "
+                "instead of 0.0/180.0 deg), keeping the local acyl group planar and avoiding "
+                "CB/CG/ring close contacts."
+            )
+        if (parent_key, site) in {("S", "OG"), ("T", "OG1")}:
+            anchor = "OG" if parent_key == "S" else "OG1"
+            if method == "formylation":
+                orientation = "O1 uses dihedral 180.0 deg (instead of 0.0 deg)"
+            else:
+                orientation = (
+                    "O1 and its opposite acyl substituent (C2 or N1) use dihedrals "
+                    "180.0/0.0 deg instead of 0.0/180.0 deg"
+                )
+            return (
+                f" For {parent_key} {site} O-acyl products the ester-like anchor angle "
+                f"CB-{anchor}-C1 is 118.0 deg (instead of the 112.0 deg ether default) and the "
+                f"planar acyl group uses the s-trans orientation ({orientation}), avoiding "
+                "CB...O1 and Thr CG2...O1 close contacts."
             )
         return ""
 
@@ -1696,7 +1826,13 @@ def product_provenance(parent_key: str, method: str, site: str) -> Tuple[str, st
             (
                 f"Internal geometry for CZ-O1 derived from CCD CIR ideal coordinates (fetched {CCD_RETRIEVED}); "
                 "Arg NH1 is omitted and replaced by O1 on CZ while parent NH2 is retained. "
-                "CIR atom mapping: C3~CG, C4~CD, N6~NE, C7~CZ, O7~O1, N8~NH2; O1 renamed to avoid backbone O collision."
+                "CIR atom mapping: C3~CB, C4~CG, C5~CD, N6~NE, C7~CZ, O7~O1, N8~NH2 "
+                "(CIR connectivity CA-C3-C4-C5-N6-C7(=O7)-N8). O7 length/angle/dihedral use the "
+                "bonded CIR C5-N6-C7-O7 reference (= parent CD-NE-CZ-O1; 1.215 A, 119.988 deg, "
+                "0.009 deg), not the nonbonded C4-N6 improper. The retained parent NH2 is "
+                "geometrically equivalent to CCD CIR N8 and trans-oriented to O1; rounded CIR N8 "
+                "constants 1.347 A/119.959 deg/-179.990 deg differ slightly from the retained parent "
+                "NH2 constants 1.33 A/119.63 deg/-180.0 deg; O1 renamed to avoid backbone O collision."
             ),
         )
     if method == "oxidation" and parent_key == "C":
@@ -1730,14 +1866,30 @@ def product_provenance(parent_key: str, method: str, site: str) -> Tuple[str, st
             ),
         )
     if method == "sulfation":
+        if parent_key == "R":
+            rotated = "/".join(
+                f"{wrap_dihedral(d + ARG_SULFATE_O_ROTATION_DEG):.3f}"
+                for d in (-171.465, -38.482, 75.042)
+            )
+            sulfate_note = (
+                "TYS-derived relative O/S geometry (S-O 1.421/1.421/1.522 A; anchor-S-O "
+                "106.4/106.4/107.2 deg) is rotated by "
+                f"+{ARG_SULFATE_O_ROTATION_DEG:.1f} deg about the NH1-S1 bond (O1/O2/O3 dihedrals "
+                f"relative to CZ-NH1-S1 are {rotated} deg instead of TYS "
+                "-171.465/-38.482/75.042 deg) to avoid NH2...O2 close contact while retaining "
+                "TYS S-O lengths and angles; applied to standard anchor-S bond; anchor bond/angle "
+                "not individually CCD-extracted."
+            )
+        else:
+            sulfate_note = (
+                "TYS-derived relative O/S geometry (S-O 1.421/1.421/1.522 A; anchor-S-O "
+                "106.4/106.4/107.2 deg; dihedrals -171.465/-38.482/75.042 deg) applied to "
+                "standard anchor-S bond; anchor bond/angle not individually CCD-extracted."
+            )
         return (
             "template",
             "standard sulfate template adapted from CCD TYS S-O geometry",
-            (
-                "TYS-derived relative O/S geometry (S-O 1.421/1.421/1.522 A; anchor-S-O 106.4/106.4/107.2 deg; "
-                "dihedrals -171.465/-38.482/75.042 deg) applied to standard anchor-S bond; "
-                "anchor bond/angle not individually CCD-extracted." + localized_carboxyl_note
-            ),
+            sulfate_note + localized_carboxyl_note,
         )
     if method == "acetylation":
         return (
@@ -1765,10 +1917,26 @@ def product_provenance(parent_key: str, method: str, site: str) -> Tuple[str, st
         if info["class"] == "aromatic":
             direction_note = "outward in-plane aromatic missing-H direction derived from parent ring geometry"
         elif info["class"] == "ch2":
+            if (parent_key, site) in CH2_ALTERNATE_EPIMER_SITES:
+                default_contact = {
+                    "D": "OD2 in Asp",
+                    "N": "ND2 in Asn",
+                    "E": "OE1 in Glu",
+                }[parent_key]
+                candidate_note = (
+                    "the opposite (more positive in the L template) dihedral candidate of the "
+                    "two symmetry-related directions was selected to reduce the worst short "
+                    "parent-substituent contact; the default epimer's closest parent contact "
+                    f"is {default_contact}"
+                )
+            else:
+                candidate_note = (
+                    "the more negative dihedral candidate (in the L template) of the two "
+                    "symmetry-related directions was selected"
+                )
             direction_note = (
-                "tetrahedral missing-H direction derived from parent heavy atoms; for this CH2 site the "
-                "more negative dihedral candidate of the two symmetry-related directions was selected "
-                "(single epimer only; no biological stereospecificity implied)"
+                "tetrahedral missing-H direction derived from parent heavy atoms; for this CH2 "
+                f"site {candidate_note} (single epimer only; no biological stereospecificity implied)"
             )
         elif info["class"] == "ch":
             direction_note = "unique fourth tetrahedral direction derived from the three parent heavy-atom neighbours"
@@ -1823,7 +1991,10 @@ def product_provenance(parent_key: str, method: str, site: str) -> Tuple[str, st
             "standard covalent geometry template",
             (
                 "Standard carboxymethyl geometry (X-C1 1.43/1.47/1.82 A, C1-C2 1.52 A, "
-                "C2-O1/O2 1.25 A, planar carboxyl); not CCD-extracted." + ring_n_torsion_note()
+                "C2-O1/O2 1.25 A, planar carboxyl); the terminal carboxyl is rotated about "
+                "C1-C2 so O1/O2 dihedrals relative to anchor-C1-C2 are 90.0/-90.0 deg (instead "
+                "of 0.0/180.0 deg), keeping the carboxyl planar and avoiding anchor...O1 close "
+                "contact; not CCD-extracted." + ring_n_torsion_note()
             ),
         )
     if method == "carbamoylation":
@@ -2066,13 +2237,15 @@ def build_catalog() -> Dict[str, Any]:
         "parent_geometry": (
             "Existing PeptideConstructor/Geometry.py and PeptideConstructor/PeptideBuilder.py standard "
             "geometry; parent side-chain build trees replicate the existing make* functions exactly. "
-            "Parent Lys/Tyr/Trp/Leu side-chain geometry in Geometry.py was corrected on 2026-12-18 "
-            "using wwPDB CCD parent ideal internal geometry (LYS, TYR, TRP, LEU; fetched in memory) as "
-            "the geometric reference: Lys CE-NZ/CD-CE lengths and CD-CE-NZ angle; symmetric planar Tyr "
-            "ring and CZ-OH 1.36 A; regularized planar fused indole ring in Trp with five-ring "
-            "lengths/angles based on CCD TRP ideal coordinates and a regular 1.39 A/120 deg benzene "
-            "ring; tetrahedral Leu CA-CB-CG and CD1-CG-CD2 angles. Backbone geometry and all other "
-            "parent geometries are unchanged."
+            "Parent Lys/Tyr/Trp/Leu side-chain geometry in Geometry.py was corrected using wwPDB CCD "
+            "parent ideal internal geometry (LYS, TYR, TRP, LEU; fetched in memory) as the geometric "
+            "reference: Lys CE-NZ/CD-CE lengths and CD-CE-NZ angle; symmetric planar Tyr ring and "
+            "CZ-OH 1.36 A; regularized planar fused indole ring in Trp with five-ring lengths/angles "
+            "based on CCD TRP ideal coordinates and a regular 1.39 A/120 deg benzene ring; Leu "
+            "CB-CG-CD1/CD2 angles 109.5/109.5008 deg and CA-CB-CG-CD1/CD2 dihedrals "
+            "179.9853/-59.9229 deg from the CCD LEU ideal internal geometry, giving tetrahedral "
+            "CD1-CG-CD2 109.52 deg and an N...CD2 1-5 contact of about 3.50 A. Backbone geometry and "
+            "all other parent geometries are unchanged."
         ),
         "parent_connectivity": (
             "Standard PDB three-letter names and side-chain heavy-atom names follow wwPDB CCD standard "
@@ -2089,8 +2262,14 @@ def build_catalog() -> Dict[str, Any]:
             "and as the geometric reference for the corrected LYS/TYR/TRP/LEU parent side-chain geometry "
             "recorded in Geometry.py (parent entries do not carry ccd_reference provenance). CCD-derived "
             "values for products are used only for the products/methods marked ccd_reference or noted as "
-            "adapting a named CCD component; all other product/modification numeric parameters are "
-            "explicit standard covalent geometry templates and are not claimed as CCD-extracted."
+            "adapting a named CCD component; for CIR only the CZ-O1 geometry (O7~O1) is taken from the "
+            "CCD ideal coordinates, with CIR connectivity CA-C3-C4-C5-N6-C7(=O7)-N8 mapped to parent Arg "
+            "as C3~CB, C4~CG, C5~CD, N6~NE, C7~CZ, O7~O1, N8~NH2 and the O7 internal dihedral derived "
+            "from the bonded C5-N6-C7-O7 reference (= parent CD-NE-CZ-O1), while the retained parent Arg "
+            "NH2 keeps the parent-provided constants (geometrically equivalent to CCD CIR N8 whose rounded "
+            "constants are 1.347 A/119.959 deg/-179.990 deg); all other product/modification numeric "
+            "parameters are explicit standard covalent geometry templates and are not claimed as "
+            "CCD-extracted."
         ),
         "standard_geometry_note": (
             "Heteroatom additions, C-H substitution directions, halogen/nitro geometries, and standard "

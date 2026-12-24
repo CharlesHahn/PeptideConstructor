@@ -22,6 +22,12 @@ accepts optional ``method`` (default ``"custom"``), ``site`` (default ``""``),
 (must be absent or null; custom aliases are not supported) and ``key`` (if
 present, must normalize to the same residue ID). Unknown fields are rejected.
 An empty ``atoms`` list is allowed and builds a backbone-only residue.
+An optional ``rotamer_dihedrals`` list of 4-atom dihedral lists
+(``[["N", "CA", "CB", "OG"], ...]``) enables generic rotamers for the
+residue: each dihedral rotates an acyclic placement-tree bond ``B-C`` with
+``B`` toward the backbone and ``C`` downstream; reversed tuples are
+canonicalized automatically, and programmatic :class:`ResidueSpec` objects
+enforce the same validation.
 
 ``atoms`` supports two modes. If every reference is satisfied by the
 backbone ``N``, ``CA``, ``C``, ``O`` or an earlier user atom, the list is a
@@ -46,9 +52,12 @@ files remain ``FileNotFoundError``).
 An optional ``ccd_provider`` (normally
 :class:`~PeptideConstructor.ccd_provider.CCDProvider`) enables on-demand
 resolution of explicit ``"ccd:<ID>"`` keys; resolved CCD specs are cached in
-the catalog, participate in collision checks and ``spec_for_pdb_name`` (for
-already-resolved components only), and are not enumerated by ``product_keys``
-or ``list_modified_residues``.
+the catalog, participate in collision checks and ``spec_for_pdb_name``, and
+are not enumerated by ``product_keys`` or default ``list_modified_residues``.
+``spec_for_pdb_name`` also lazily recognizes cached ``<ID>.cif`` files (and
+components resolved in provider memory) outside standard/cap/custom/builtin
+precedence without triggering network fetches; ``list_ccd_residues`` and
+``list_modified_residues(include_ccd=True)`` expose cached CCD metadata.
 """
 
 import copy
@@ -63,41 +72,35 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from . import residue_library
+from .constants import (
+    BACKBONE_ATOM_NAMES,
+    CAP_RESIDUES,
+    CAP_RESIDUE_SET,
+    STANDARD_CODES,
+    STANDARD_LETTERS,
+    STANDARD_PDB_NAMES,
+    THREE_TO_ONE,
+)
 from .Geometry import Geo, geometry
 from .ccd_provider import CCDProvider, normalize_ccd_id
-from .residue_spec import AtomSpec, ResidueSpec, SpecGeo, atom_spec_from_dict
+from .residue_spec import (
+    AtomSpec,
+    ResidueSpec,
+    SpecGeo,
+    atom_spec_from_dict,
+    normalize_rotamer_dihedrals,
+)
 
 __all__ = ["ResidueCatalog", "default_catalog", "load_custom_residues"]
 
-_STANDARD_LETTERS = "ACDEFGHIKLMNPQRSTVWY"
-_PARENT_LETTERS = frozenset(_STANDARD_LETTERS + _STANDARD_LETTERS.lower())
-_CAP_KEYS = ("ACE", "NME")
-_STANDARD_PDB_TO_LETTER = {
-    "ALA": "A",
-    "ARG": "R",
-    "ASN": "N",
-    "ASP": "D",
-    "CYS": "C",
-    "GLN": "Q",
-    "GLU": "E",
-    "GLY": "G",
-    "HIS": "H",
-    "ILE": "I",
-    "LEU": "L",
-    "LYS": "K",
-    "MET": "M",
-    "PHE": "F",
-    "PRO": "P",
-    "SER": "S",
-    "THR": "T",
-    "TRP": "W",
-    "TYR": "Y",
-    "VAL": "V",
-}
-_RESERVED_PDB_NAMES = frozenset(_STANDARD_PDB_TO_LETTER) | frozenset(
-    _CAP_KEYS
-)
-_BACKBONE_ATOM_NAMES = ("N", "CA", "C", "O")
+# Backward-compatible aliases for the shared symbol tables in
+# :mod:`PeptideConstructor.constants`.
+_STANDARD_LETTERS = STANDARD_CODES
+_PARENT_LETTERS = STANDARD_LETTERS
+_CAP_KEYS = CAP_RESIDUES
+_STANDARD_PDB_TO_LETTER = THREE_TO_ONE
+_RESERVED_PDB_NAMES = STANDARD_PDB_NAMES | CAP_RESIDUE_SET
+_BACKBONE_ATOM_NAMES = BACKBONE_ATOM_NAMES
 _BACKBONE_ATOM_SET = frozenset(_BACKBONE_ATOM_NAMES)
 _CUSTOM_PREFIX = "custom:"
 _CCD_PREFIX = "ccd:"
@@ -143,6 +146,7 @@ _ALLOWED_ENTRY_FIELDS = frozenset(
         "provenance",
         "equivalent_to",
         "key",
+        "rotamer_dihedrals",
     }
 )
 _REQUIRED_ENTRY_FIELDS = ("pdb_name", "parent", "chirality", "atoms")
@@ -164,7 +168,7 @@ _CUSTOM_METHOD_DEFAULT = "custom"
 
 _DEFAULT_CATALOG: Optional["ResidueCatalog"] = None
 _BUILTIN_PARENT_ATOMS_CACHE: Dict[
-    Tuple[str, int, str], Tuple[AtomSpec, ...]
+    Tuple[str, int, str], Tuple[Any, Tuple[AtomSpec, ...]]
 ] = {}
 _BUILTIN_METADATA_CACHE: Dict[
     str, Tuple[Any, Dict[str, Any]]
@@ -712,31 +716,65 @@ def _find_unplaced_ref(
     return None
 
 
+def _library_data_path_text() -> str:
+    try:
+        return str(residue_library.DATA_PATH)
+    except Exception:
+        return repr(residue_library.DATA_PATH)
+
+
+def _load_builtin_library_for_lookup() -> Dict[str, Any]:
+    """Load the built-in catalog with data-path context on failure.
+
+    Missing files propagate as ``FileNotFoundError``; corrupt JSON, wrong
+    schema versions and invalid catalog structure are re-raised as
+    ``ValueError`` mentioning the attempted data path so catalog lookups
+    never rewrite a broken built-in library as an unknown residue key.
+    """
+    try:
+        return residue_library.load_catalog()
+    except FileNotFoundError:
+        raise
+    except ValueError as error:
+        path_text = _library_data_path_text()
+        if path_text in str(error):
+            raise
+        raise ValueError(
+            "Could not read residue library data from {}: {}".format(
+                path_text, error
+            )
+        ) from error
+
+
 def _builtin_parent_sidechain_atoms(
     parent: str,
 ) -> Optional[Tuple[AtomSpec, ...]]:
-    data_path = residue_library.DATA_PATH
     try:
-        data_path_text = str(data_path)
-    except Exception:
-        data_path_text = repr(data_path)
-    try:
-        catalog = residue_library._load_catalog()
+        data_path_text, catalog = residue_library._catalog_snapshot()
     except FileNotFoundError as error:
+        try:
+            data_path_text = str(residue_library.DATA_PATH)
+        except Exception:
+            data_path_text = repr(residue_library.DATA_PATH)
         raise FileNotFoundError(
             "Residue library data file not found at {}; cannot resolve "
             "parent {!r} side-chain atoms for custom residue delta "
             "definition".format(data_path_text, parent)
         ) from error
     except (OSError, ValueError) as error:
+        try:
+            data_path_text = str(residue_library.DATA_PATH)
+        except Exception:
+            data_path_text = repr(residue_library.DATA_PATH)
         raise ValueError(
             "Could not read residue library data from {} while resolving "
             "parent {!r} side-chain atoms for custom residue delta "
             "definition: {}".format(data_path_text, parent, error)
         ) from error
     cache_key = (data_path_text, id(catalog), parent)
-    if cache_key in _BUILTIN_PARENT_ATOMS_CACHE:
-        return _BUILTIN_PARENT_ATOMS_CACHE[cache_key]
+    cached = _BUILTIN_PARENT_ATOMS_CACHE.get(cache_key)
+    if cached is not None and cached[0] is catalog:
+        return cached[1]
     parent_entry = catalog.get("parents", {}).get(parent)
     if parent_entry is None:
         return None
@@ -758,7 +796,9 @@ def _builtin_parent_sidechain_atoms(
             "Built-in residue library parent {!r} side-chain atoms at {} "
             "are invalid: {}".format(parent, data_path_text, error)
         ) from error
-    _BUILTIN_PARENT_ATOMS_CACHE[cache_key] = atoms
+    # Keep a reference to the catalog so its id cannot be recycled while the
+    # cache entry exists.
+    _BUILTIN_PARENT_ATOMS_CACHE[cache_key] = (catalog, atoms)
     return atoms
 
 
@@ -917,6 +957,16 @@ def _parse_entry_unwrapped(
             )
         full_atoms = parent_atoms + tuple(parsed_atoms)
 
+    if "rotamer_dihedrals" in raw_entry:
+        rotamer_dihedrals = normalize_rotamer_dihedrals(
+            raw_entry["rotamer_dihedrals"],
+            full_atoms,
+            context="residue {!r}".format(full_key),
+            parent=parent,
+        )
+    else:
+        rotamer_dihedrals = ()
+
     return ResidueSpec(
         key=full_key,
         pdb_name=pdb_name,
@@ -927,6 +977,7 @@ def _parse_entry_unwrapped(
         atoms=full_atoms,
         provenance=provenance,
         equivalent_to=None,
+        rotamer_dihedrals=rotamer_dihedrals,
     )
 
 
@@ -1036,19 +1087,22 @@ def _file_sha256(path_str: str) -> Optional[str]:
 
 
 def _builtin_metadata() -> Dict[str, Any]:
-    data_path = residue_library.DATA_PATH
     try:
-        path_str = str(data_path)
-    except Exception:
-        path_str = repr(data_path)
-    try:
-        data = residue_library._load_catalog()
+        path_str, data = residue_library._catalog_snapshot()
     except FileNotFoundError as error:
+        try:
+            path_str = str(residue_library.DATA_PATH)
+        except Exception:
+            path_str = repr(residue_library.DATA_PATH)
         raise FileNotFoundError(
             "Built-in residue library data file not found at {} while "
             "reading catalog metadata: {}".format(path_str, error)
         ) from error
     except (OSError, ValueError) as error:
+        try:
+            path_str = str(residue_library.DATA_PATH)
+        except Exception:
+            path_str = repr(residue_library.DATA_PATH)
         raise ValueError(
             "Could not read built-in residue library data from {} while "
             "reading catalog metadata: {}".format(path_str, error)
@@ -1162,13 +1216,23 @@ def _validate_programmatic_spec(
             )
         )
 
-    if method_omitted or site_omitted or atoms_changed:
+    raw_rotamer_dihedrals = getattr(spec, "rotamer_dihedrals", ())
+    normalized_rotamers = normalize_rotamer_dihedrals(
+        raw_rotamer_dihedrals,
+        tuple(atoms_out),
+        context="residue {!r}".format(full_key),
+        parent=parent,
+    )
+    rotamers_changed = normalized_rotamers != raw_rotamer_dihedrals
+
+    if method_omitted or site_omitted or atoms_changed or rotamers_changed:
         return replace(
             spec,
             pdb_name=pdb_name,
             method=method,
             site=site,
             atoms=tuple(atoms_out),
+            rotamer_dihedrals=normalized_rotamers,
         )
     return spec
 
@@ -1203,8 +1267,12 @@ class ResidueCatalog:
     residues, caps, loaded custom specs and built-in library products always
     keep precedence: a CCD key whose component ID/PDB name collides with any
     of them is rejected with a clear ``ValueError`` before the provider is
-    called. ``spec_for_pdb_name`` never triggers a CCD fetch; it only
-    recognizes CCD specs previously resolved through this catalog.
+    called. ``spec_for_pdb_name`` never triggers a CCD network fetch; it
+    recognizes resolved CCD specs and, when ``<ID>.cif`` already exists in the
+    provider cache directory, lazily parses/verifies that cached component
+    offline regardless of the provider's ``offline`` flag. Missing cache
+    files return ``None``; malformed or unsupported cached files propagate a
+    clear ``ValueError`` naming the component ID and cache path.
     """
 
     def __init__(
@@ -1480,33 +1548,9 @@ class ResidueCatalog:
                 )
             )
 
-    def _resolve_ccd_key(self, key: str) -> ResidueSpec:
-        full_key = _normalize_ccd_key(key)
-        cached_spec = self._resolved_ccd_specs.get(full_key)
-        if cached_spec is not None:
-            return cached_spec
-        provider = self._ccd_provider
-        if provider is None:
-            raise ValueError(
-                "CCD residue key {!r} requires a configured CCD provider. "
-                "Configure one with ResidueCatalog(ccd_provider=CCDProvider("
-                "cache_dir=..., offline=...)) or ResidueCatalog.from_files("
-                "paths, ccd_provider=...); the CLI forwards the CCD cache "
-                "and offline options once CCD integration is enabled".format(
-                    key
-                )
-            )
-        component_id = full_key[len(_CCD_PREFIX):]
-        self._check_ccd_pdb_name_collision(component_id, full_key)
-        try:
-            spec = provider.resolve_spec(component_id)
-        except (FileNotFoundError, ValueError, OSError):
-            raise
-        except Exception as error:
-            raise ValueError(
-                "CCD provider failed to resolve component {!r} for key "
-                "{!r}: {}".format(component_id, full_key, error)
-            ) from error
+    def _validate_ccd_provider_spec(
+        self, spec: Any, full_key: str, component_id: str
+    ) -> ResidueSpec:
         if not isinstance(spec, ResidueSpec):
             raise ValueError(
                 "CCD provider returned {} for key {!r}; expected a "
@@ -1545,9 +1589,299 @@ class ResidueCatalog:
                     full_key, validated.parent, validated.chirality
                 )
             )
+        return validated
+
+    def _resolve_ccd_key(self, key: str) -> ResidueSpec:
+        full_key = _normalize_ccd_key(key)
+        cached_spec = self._resolved_ccd_specs.get(full_key)
+        if cached_spec is not None:
+            return cached_spec
+        provider = self._ccd_provider
+        if provider is None:
+            raise ValueError(
+                "CCD residue key {!r} requires a configured CCD provider. "
+                "Configure one with ResidueCatalog(ccd_provider=CCDProvider("
+                "cache_dir=..., offline=...)) or ResidueCatalog.from_files("
+                "paths, ccd_provider=...); the CLI forwards the CCD cache "
+                "and offline options via --ccd-cache and --ccd-offline".format(
+                    key
+                )
+            )
+        component_id = full_key[len(_CCD_PREFIX):]
+        self._check_ccd_pdb_name_collision(component_id, full_key)
+        try:
+            spec = provider.resolve_spec(component_id)
+        except (FileNotFoundError, ValueError, OSError):
+            raise
+        except Exception as error:
+            raise ValueError(
+                "CCD provider failed to resolve component {!r} for key "
+                "{!r}: {}".format(component_id, full_key, error)
+            ) from error
+        validated = self._validate_ccd_provider_spec(
+            spec, full_key, component_id
+        )
         self._resolved_ccd_specs[full_key] = validated
         self._resolved_ccd_pdb_names[component_id] = validated
         return validated
+
+    @staticmethod
+    def _provider_has_cached_or_resolved(provider, component_id: str) -> bool:
+        resolved_ids = getattr(provider, "resolved_ids", None)
+        if resolved_ids is not None:
+            try:
+                if component_id in resolved_ids:
+                    return True
+            except (TypeError, ValueError):
+                pass
+        is_cached = getattr(provider, "is_cached", None)
+        if callable(is_cached):
+            try:
+                return bool(is_cached(component_id))
+            except (TypeError, ValueError, OSError):
+                pass
+        cache_path_for = getattr(provider, "cache_path_for", None)
+        if callable(cache_path_for):
+            try:
+                path = cache_path_for(component_id)
+                return bool(Path(os.fspath(path)).is_file())
+            except (TypeError, ValueError, OSError):
+                pass
+        raw_cache_dir = getattr(provider, "cache_dir", None)
+        if raw_cache_dir is not None:
+            try:
+                return bool(
+                    (
+                        Path(os.fspath(raw_cache_dir))
+                        / "{}.cif".format(component_id)
+                    ).is_file()
+                )
+            except (TypeError, ValueError, OSError):
+                pass
+        return False
+
+    def _resolve_cached_ccd_component(
+        self, component_id: str
+    ) -> Optional[ResidueSpec]:
+        full_key = _CCD_PREFIX + component_id
+        cached_spec = self._resolved_ccd_specs.get(full_key)
+        if cached_spec is not None:
+            return cached_spec
+        provider = self._ccd_provider
+        if provider is None or not self._provider_has_cached_or_resolved(
+            provider, component_id
+        ):
+            return None
+        self._check_ccd_pdb_name_collision(component_id, full_key)
+        resolver = getattr(provider, "resolve_cached_spec", None)
+        try:
+            if callable(resolver):
+                spec = resolver(component_id)
+            else:
+                spec = provider.resolve_spec(component_id)
+        except FileNotFoundError:
+            return None
+        except ValueError as error:
+            message = str(error)
+            if component_id in message:
+                raise
+            cache_path_text = "<unknown>"
+            cache_path_for = getattr(provider, "cache_path_for", None)
+            if callable(cache_path_for):
+                try:
+                    cache_path_text = str(cache_path_for(component_id))
+                except (TypeError, ValueError, OSError):
+                    pass
+            raise ValueError(
+                "CCD cached component {!r} (cache path {}) could not be "
+                "used: {}".format(
+                    component_id, cache_path_text, message
+                )
+            ) from error
+        except OSError:
+            raise
+        except Exception as error:
+            raise ValueError(
+                "CCD provider failed to resolve cached component {!r} for "
+                "key {!r}: {}".format(
+                    component_id, full_key, error
+                )
+            ) from error
+        if spec is None:
+            return None
+        validated = self._validate_ccd_provider_spec(
+            spec, full_key, component_id
+        )
+        self._resolved_ccd_specs[full_key] = validated
+        self._resolved_ccd_pdb_names[component_id] = validated
+        return validated
+
+    def _ccd_cached_ids(self) -> List[str]:
+        provider = self._ccd_provider
+        if provider is None:
+            return []
+        method = getattr(provider, "list_cached_ids", None)
+        raw_ids: List[Any] = []
+        if callable(method):
+            try:
+                raw_ids = list(method())
+            except (TypeError, ValueError, OSError):
+                raw_ids = []
+        else:
+            raw_cache_dir = getattr(provider, "cache_dir", None)
+            if raw_cache_dir is not None:
+                try:
+                    entries = list(Path(os.fspath(raw_cache_dir)).iterdir())
+                except OSError:
+                    entries = []
+                for entry in entries:
+                    name = entry.name
+                    if not name.endswith(".cif"):
+                        continue
+                    stem = name[: -len(".cif")]
+                    if not re.fullmatch(r"[A-Z0-9]{3}", stem):
+                        continue
+                    try:
+                        if entry.is_file():
+                            raw_ids.append(stem)
+                    except OSError:
+                        continue
+        cached = set()
+        for raw in raw_ids:
+            try:
+                cached.add(normalize_ccd_id(raw, allow_key_prefix=False))
+            except ValueError:
+                continue
+        return sorted(cached)
+
+    def _provider_resolved_ids(self) -> List[str]:
+        provider = self._ccd_provider
+        if provider is None:
+            return []
+        raw_ids = getattr(provider, "resolved_ids", None)
+        if raw_ids is None:
+            return []
+        try:
+            items = list(raw_ids)
+        except TypeError:
+            return []
+        resolved = set()
+        for raw in items:
+            try:
+                resolved.add(normalize_ccd_id(raw, allow_key_prefix=False))
+            except ValueError:
+                continue
+        return sorted(resolved)
+
+    def _ccd_all_ids(self) -> List[str]:
+        ids = set(self._ccd_cached_ids())
+        ids.update(
+            key[len(_CCD_PREFIX):] for key in self._resolved_ccd_specs
+        )
+        ids.update(self._provider_resolved_ids())
+        return sorted(ids)
+
+    def _ccd_known_keys(self) -> List[str]:
+        return [_CCD_PREFIX + component_id for component_id in self._ccd_all_ids()]
+
+    def _ccd_cache_path_text(self, component_id: str) -> Optional[str]:
+        provider = self._ccd_provider
+        if provider is None:
+            return None
+        cache_path_for = getattr(provider, "cache_path_for", None)
+        if callable(cache_path_for):
+            try:
+                return str(cache_path_for(component_id))
+            except (TypeError, ValueError, OSError):
+                pass
+        raw_cache_dir = getattr(provider, "cache_dir", None)
+        if raw_cache_dir is not None:
+            try:
+                return str(
+                    Path(os.fspath(raw_cache_dir))
+                    / "{}.cif".format(component_id)
+                )
+            except (TypeError, ValueError):
+                pass
+        return None
+
+    def _ccd_entry_from_spec(self, spec: ResidueSpec) -> Dict[str, Any]:
+        provenance = spec.provenance
+        provenance_copy = (
+            copy.deepcopy(provenance)
+            if isinstance(provenance, dict)
+            else provenance
+        )
+        chem_comp_metadata = (
+            copy.deepcopy(provenance.get("chem_comp_metadata"))
+            if isinstance(provenance, dict)
+            else None
+        )
+        return {
+            "key": spec.key,
+            "pdb_name": spec.pdb_name,
+            "parent": spec.parent,
+            "chirality": spec.chirality,
+            "method": spec.method,
+            "site": spec.site,
+            "equivalent_to": spec.equivalent_to,
+            "source": "ccd",
+            "supported": True,
+            "provenance": provenance_copy,
+            "component_name": (
+                provenance.get("component_name", "")
+                if isinstance(provenance, dict)
+                else ""
+            ),
+            "formula": (
+                provenance.get("formula", "")
+                if isinstance(provenance, dict)
+                else ""
+            ),
+            "component_type": (
+                provenance.get("component_type", "")
+                if isinstance(provenance, dict)
+                else ""
+            ),
+            "atom_count": len(spec.atoms),
+            "atom_names": [atom.name for atom in spec.atoms],
+            "rotamer_count": len(spec.rotamer_dihedrals),
+            "rotamer_dihedrals": [
+                list(dihedral) for dihedral in spec.rotamer_dihedrals
+            ],
+            "cache_path": (
+                provenance.get("cache_path")
+                if isinstance(provenance, dict)
+                else None
+            ),
+            "chem_comp_metadata": chem_comp_metadata,
+        }
+
+    def _ccd_error_entry(
+        self, component_id: str, error: Exception
+    ) -> Dict[str, Any]:
+        return {
+            "key": _CCD_PREFIX + component_id,
+            "pdb_name": component_id,
+            "parent": None,
+            "chirality": None,
+            "method": "ccd",
+            "site": "",
+            "equivalent_to": None,
+            "source": "ccd",
+            "supported": False,
+            "error": str(error),
+            "provenance": None,
+            "component_name": "",
+            "formula": "",
+            "component_type": "",
+            "atom_count": 0,
+            "atom_names": [],
+            "rotamer_count": 0,
+            "rotamer_dihedrals": [],
+            "cache_path": self._ccd_cache_path_text(component_id),
+            "chem_comp_metadata": None,
+        }
 
     def _ccd_catalog_info(self) -> Dict[str, Any]:
         provider = self._ccd_provider
@@ -1564,6 +1898,11 @@ class ResidueCatalog:
         for key in sorted(self._resolved_ccd_specs):
             spec = self._resolved_ccd_specs[key]
             provenance = spec.provenance
+            chem_comp_metadata = (
+                copy.deepcopy(provenance.get("chem_comp_metadata"))
+                if isinstance(provenance, dict)
+                else None
+            )
             resolved[key] = {
                 "key": spec.key,
                 "pdb_name": spec.pdb_name,
@@ -1571,18 +1910,27 @@ class ResidueCatalog:
                 "chirality": spec.chirality,
                 "method": spec.method,
                 "site": spec.site,
+                "source": "ccd",
                 "atom_count": len(spec.atoms),
                 "atom_names": [atom.name for atom in spec.atoms],
+                "rotamer_count": len(spec.rotamer_dihedrals),
+                "rotamer_dihedrals": [
+                    list(dihedral) for dihedral in spec.rotamer_dihedrals
+                ],
                 "provenance": (
                     copy.deepcopy(provenance)
                     if isinstance(provenance, dict)
                     else provenance
                 ),
+                "chem_comp_metadata": chem_comp_metadata,
             }
+        cached_ids = self._ccd_cached_ids()
         return {
             "enabled": provider is not None,
             "cache_dir": cache_dir,
             "offline": offline,
+            "cached_count": len(cached_ids),
+            "cached_ids": cached_ids,
             "resolved_count": len(resolved),
             "resolved_ids": [
                 key[len(_CCD_PREFIX):]
@@ -1592,8 +1940,11 @@ class ResidueCatalog:
             "resolved": resolved,
             "notes": (
                 "CCD components are resolved on demand from explicit "
-                "'ccd:<ID>' keys; spec_for_pdb_name() never triggers a "
-                "CCD fetch."
+                "'ccd:<ID>' keys and lazily recognized by "
+                "spec_for_pdb_name() when <ID>.cif already exists in the "
+                "provider cache or is resolved in memory; "
+                "spec_for_pdb_name() never triggers a network fetch for "
+                "missing cache entries."
             ),
         }
 
@@ -1639,6 +1990,7 @@ class ResidueCatalog:
             except (ValueError, OSError):
                 return False
             return True
+        _load_builtin_library_for_lookup()
         return residue_library.is_library_key(key)
 
     def is_custom_key(self, key: str) -> bool:
@@ -1653,6 +2005,7 @@ class ResidueCatalog:
             return False
         if key.startswith(_CCD_PREFIX):
             return False
+        _load_builtin_library_for_lookup()
         return residue_library.is_alias_key(key)
 
     def resolve_key(self, key: str) -> Tuple[str, Any]:
@@ -1670,9 +2023,12 @@ class ResidueCatalog:
             return ("spec", custom_spec)
         if key.startswith(_CCD_PREFIX):
             return ("spec", self._resolve_ccd_key(key))
+        _load_builtin_library_for_lookup()
         try:
             return residue_library.resolve_key(key)
         except ValueError as error:
+            if residue_library.is_library_key(key):
+                raise
             raise self._unknown_key_error(key) from error
 
     def geometry_for_key(self, key: str) -> Geo:
@@ -1701,30 +2057,37 @@ class ResidueCatalog:
                 "{!r} is a standard amino acid or cap, not a library product "
                 "key".format(key)
             )
+        _load_builtin_library_for_lookup()
         try:
             return residue_library.get_residue_spec(key)
         except ValueError as error:
-            try:
-                is_product = residue_library.is_library_key(key)
-            except (FileNotFoundError, OSError):
-                is_product = False
-            if is_product:
+            if residue_library.is_library_key(key):
                 raise
             raise self._unknown_key_error(key) from error
 
     def spec_for_pdb_name(self, pdb_name: str) -> Optional[ResidueSpec]:
-        """Return the novel built-in, custom or resolved CCD spec for a name.
+        """Return the novel built-in, custom or cached/resolved CCD spec.
 
         The query is stripped of surrounding whitespace and normalized to
         uppercase, so ``"myr"``, ``"Myr"`` and ``" MYR "`` all match ``MYR``.
         Standard residue names, caps and aliases still return ``None``.
 
-        Only CCD specs previously resolved through this catalog are
-        recognized; this method never calls the CCD provider and therefore
-        never fetches a component. Standard/cap names always return ``None``
-        (CCD resolution rejects those collisions), custom specs take
-        precedence over built-in and resolved CCD specs, and built-in specs
-        keep precedence over any unresolved CCD name.
+        Standard/cap names always return ``None`` (CCD resolution rejects
+        those collisions). Custom specs take precedence over built-in and
+        resolved CCD specs, and built-in specs take precedence over cached
+        CCD files. Otherwise, when a CCD provider is configured and the
+        component is already resolved in memory or ``<ID>.cif`` exists in the
+        provider cache directory, the cached component is lazily parsed,
+        verified and returned (and recorded as resolved by this catalog)
+        without any network access, regardless of the provider's ``offline``
+        flag. Missing cache files return ``None`` and never trigger a fetch.
+
+        If a matching cached CIF exists but is malformed or unsupported for
+        the peptide-like subset (for example an achiral glycine-like
+        component), the provider's clear ``ValueError`` naming the component
+        ID and cache path is propagated instead of silently skipping the
+        residue, so validation/append cannot silently ignore a corrupt or
+        unsupported cached CCD component.
         """
         if not isinstance(pdb_name, str):
             return None
@@ -1739,7 +2102,15 @@ class ResidueCatalog:
         ccd_spec = self._resolved_ccd_pdb_names.get(name)
         if ccd_spec is not None:
             return ccd_spec
-        return residue_library.spec_for_pdb_name(name)
+        _load_builtin_library_for_lookup()
+        builtin_spec = residue_library.spec_for_pdb_name(name)
+        if builtin_spec is not None:
+            return builtin_spec
+        try:
+            component_id = normalize_ccd_id(name, allow_key_prefix=False)
+        except ValueError:
+            return None
+        return self._resolve_cached_ccd_component(component_id)
 
     def equivalent_standard_key(self, key: str) -> Optional[str]:
         """Return the standard equivalent of a standard key or alias."""
@@ -1780,9 +2151,14 @@ class ResidueCatalog:
             return custom_spec.pdb_name
         if key.startswith(_CCD_PREFIX):
             return self._resolve_ccd_key(key).pdb_name
+        if residue_library.is_standard_key(key):
+            return residue_library.pdb_name_for_key(key)
+        _load_builtin_library_for_lookup()
         try:
             return residue_library.pdb_name_for_key(key)
         except ValueError as error:
+            if residue_library.is_library_key(key):
+                raise
             raise self._unknown_key_error(key) from error
 
     def expected_sidechain_atom_names(self, key: str) -> Tuple[str, ...]:
@@ -1803,26 +2179,89 @@ class ResidueCatalog:
 
     def parent_keys(self) -> Tuple[str, ...]:
         """Return the 39 built-in parent keys in library order."""
+        _load_builtin_library_for_lookup()
         return residue_library.parent_keys()
 
     def method_keys(self) -> Tuple[str, ...]:
         """Return the 20 built-in modification methods in library order."""
+        _load_builtin_library_for_lookup()
         return residue_library.method_keys()
 
     def product_keys(self) -> Tuple[str, ...]:
         """Return built-in product keys followed by sorted custom keys."""
+        _load_builtin_library_for_lookup()
         return tuple(residue_library.product_keys()) + tuple(
             self._custom_specs.keys()
         )
 
-    def list_modified_residues(self) -> List[Dict[str, Any]]:
+    def list_ccd_residues(
+        self, include_unsupported: bool = False
+    ) -> List[Dict[str, Any]]:
+        """Return metadata entries for cached or resolved CCD components.
+
+        Components are gathered from the provider cache directory (through
+        ``provider.list_cached_ids()``), specs already resolved by this
+        catalog and IDs resolved in provider memory; no network access is
+        performed. Each convertible component is lazily parsed/verified and
+        returned as a dictionary with ``key`` (``"ccd:<ID>"``), ``pdb_name``,
+        ``parent``, ``chirality``, ``method``, ``site``, ``source``
+        (``"ccd"``), ``supported`` (``True``), ``provenance``,
+        ``component_name``, ``formula``, ``component_type``, ``atom_count``,
+        ``atom_names``, ``rotamer_count``, ``rotamer_dihedrals``,
+        ``cache_path`` and ``chem_comp_metadata`` (deep-copied JSON-safe
+        parsed metadata summary). Entries are sorted by component ID.
+
+        Cached components that cannot be converted (malformed/unsupported
+        CIFs or component IDs colliding with standard/custom/built-in
+        residues) are skipped when ``include_unsupported`` is False. When
+        ``include_unsupported`` is True an error entry is included instead,
+        with the same identifying fields, ``"supported": False`` and an
+        ``"error"`` message (plus ``parent``/``chirality`` set to ``None``
+        and empty metadata fields). With no configured CCD provider an empty
+        list is returned.
+        """
+        if self._ccd_provider is None:
+            return []
+        entries: List[Dict[str, Any]] = []
+        for component_id in self._ccd_all_ids():
+            full_key = _CCD_PREFIX + component_id
+            try:
+                spec = self._resolved_ccd_specs.get(full_key)
+                if spec is None:
+                    spec = self._resolve_cached_ccd_component(component_id)
+                if spec is None:
+                    raise FileNotFoundError(
+                        "cached CCD component {!r} is no longer available "
+                        "at {}".format(
+                            component_id,
+                            self._ccd_cache_path_text(component_id),
+                        )
+                    )
+                entries.append(self._ccd_entry_from_spec(spec))
+            except (ValueError, OSError, FileNotFoundError) as error:
+                if include_unsupported:
+                    entries.append(
+                        self._ccd_error_entry(component_id, error)
+                    )
+        return entries
+
+    def list_modified_residues(
+        self,
+        include_ccd: bool = False,
+        include_unsupported_ccd: bool = False,
+    ) -> List[Dict[str, Any]]:
         """Return built-in metadata entries followed by custom entries.
 
         Built-in entries are exactly those of
         :func:`residue_library.list_modified_residues`. Custom entries carry
         the same fields plus ``"source": "custom"``. CCD components are not
-        included (they resolve only through explicit ``"ccd:<ID>"`` keys).
+        included by default (matching the historical built-in+custom-only
+        behavior); pass ``include_ccd=True`` to append the entries returned
+        by :meth:`list_ccd_residues` (and optionally
+        ``include_unsupported_ccd=True`` to include error entries for
+        unconvertible cached CCD components).
         """
+        _load_builtin_library_for_lookup()
         entries = residue_library.list_modified_residues()
         for spec in self._custom_specs.values():
             provenance = spec.provenance
@@ -1843,11 +2282,24 @@ class ResidueCatalog:
                     "source": "custom",
                 }
             )
+        if include_ccd:
+            entries.extend(
+                self.list_ccd_residues(
+                    include_unsupported=include_unsupported_ccd
+                )
+            )
         return entries
 
-    def list_library_products(self) -> List[Dict[str, Any]]:
+    def list_library_products(
+        self,
+        include_ccd: bool = False,
+        include_unsupported_ccd: bool = False,
+    ) -> List[Dict[str, Any]]:
         """Alias of :meth:`list_modified_residues`."""
-        return self.list_modified_residues()
+        return self.list_modified_residues(
+            include_ccd=include_ccd,
+            include_unsupported_ccd=include_unsupported_ccd,
+        )
 
     # ------------------------------------------------------------------
     # Catalog-specific helpers
@@ -1881,13 +2333,17 @@ class ResidueCatalog:
         }
 
     def suggest_keys(self, token: str, limit: int = 3) -> List[str]:
-        """Return close residue-key matches for a mistyped token."""
+        """Return close residue-key matches for a mistyped token.
+
+        Cached and resolved CCD keys are included as ``"ccd:<ID>"``
+        candidates without parsing CIF files or triggering network fetches.
+        """
         if not isinstance(token, str) or not token or limit <= 0:
             return []
         token_lower = token.lower()
         if token_lower.startswith(_CCD_PREFIX):
             scored = []
-            for full_key in self._resolved_ccd_specs:
+            for full_key in self._ccd_known_keys():
                 identifier = full_key[len(_CCD_PREFIX):]
                 case_sensitive = max(
                     difflib.SequenceMatcher(
@@ -1957,7 +2413,7 @@ class ResidueCatalog:
             scored.append(
                 (case_insensitive, case_sensitive, 0, full_key)
             )
-        for full_key in self._resolved_ccd_specs:
+        for full_key in self._ccd_known_keys():
             identifier = full_key[len(_CCD_PREFIX):]
             case_sensitive = max(
                 difflib.SequenceMatcher(None, token, full_key).ratio(),

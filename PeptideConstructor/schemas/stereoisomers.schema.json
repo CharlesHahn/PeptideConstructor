@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/CharlesHahn/PeptideConstructor/blob/main/PeptideConstructor/schemas/stereoisomers.schema.json",
+  "title": "PeptideConstructor stereoisomers mapping",
+  "description": "A strict-JSON stereoisomers document mapping 0-based residue index strings (canonical non-negative integers without leading zeros) to the exact lowercase variant names 'default' or 'alternate'. This schema enforces the JSON shape, canonical keys, and variant enum; key patterns are paired with a newline/CR/Unicode-line-separator guard so trailing newlines are rejected consistently with the loader's fullmatch key check. The strict loader (PeptideConstructor.cli.spec.load_stereoisomers_file) additionally rejects duplicate JSON keys and non-finite numbers; variant eligibility, residue type, and index bounds are validated semantically by the loader/API.",
+  "type": "object",
+  "propertyNames": {
+    "pattern": "^(0|[1-9][0-9]*)$",
+    "not": {
+      "pattern": "[\\n\\r\\u2028\\u2029]"
+    }
+  },
+  "additionalProperties": {
+    "type": "string",
+    "enum": ["default", "alternate"]
+  }
+}

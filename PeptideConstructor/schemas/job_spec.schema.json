@@ -1,0 +1,311 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/CharlesHahn/PeptideConstructor/blob/main/PeptideConstructor/schemas/job_spec.schema.json",
+  "title": "PeptideConstructor PCcli build job spec (schema_version 1)",
+  "description": "Schema_version 1 JSON job spec accepted by 'PCcli build --spec'. The schema enforces allowed fields, extra-field rejection, residues/chains mutual exclusion, top-level vs per-chain field placement, types, ranges (including spacing/offset coordinate bounds of 1,000,000 and chemistry.max_iters <= 1,000,000), patterns, presets, layout spelling and the chemistry option dependencies. Strict anchored patterns carry a newline/CR/U+2028/U+2029 guard (the `not` pattern) so trailing newlines, carriage returns and Unicode line separators are rejected consistently with the loaders; `chain_id` has bounded width 1 and carries both `maxLength` 1 and the guard, while the unbounded rotamer/stereoisomer index-key patterns have the guard only with no `maxLength`; layout and force_field intentionally accept surrounding whitespace because the loader strips it. JSON Schema treats a number with zero fractional part such as 1.0 as an integer, whereas the strict loader requires actual JSON integer tokens for schema_version, cap, models and chemistry.max_iters; do not weaken the runtime for this, and treat the loader as authoritative. Semantic rules enforced by the loader/CLI/API and not expressible in JSON Schema include: strict JSON parsing (duplicate keys and non-finite numbers rejected), residue token syntax/catalog lookup, secondary_structure length matching the residue count and finite real explicit angle pairs (the loader also early-validates every entry as a preset or a two-finite-real pair with the spec path), rotamers/stereoisomers index bounds, residue support and angle counts, stereoisomer eligibility, unique chain IDs, CCD/offline/cache policy, residue-file existence, mutually exclusive output/manifest/input paths and chemistry backend availability (RDKit).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version"],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Must be the JSON integer token 1. JSON Schema also treats 1.0 as an integer, but the strict loader rejects float tokens."
+    },
+    "residues": {
+      "$ref": "#/$defs/residues_value"
+    },
+    "chains": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/chain"
+      }
+    },
+    "secondary_structure": {
+      "$ref": "#/$defs/secondary_structure"
+    },
+    "cap": {
+      "type": "integer",
+      "enum": [0, 1, 2, 3],
+      "description": "JSON integer token in 0..3 (JSON Schema would also accept 1.0; the strict loader rejects float tokens)."
+    },
+    "rotamers": {
+      "$ref": "#/$defs/rotamers"
+    },
+    "stereoisomers": {
+      "$ref": "#/$defs/stereoisomers"
+    },
+    "residue_files": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      }
+    },
+    "output": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "manifest": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "validate": {
+      "type": "boolean"
+    },
+    "format": {
+      "type": "string",
+      "enum": ["pdb", "mmcif"]
+    },
+    "ccd_cache": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "ccd_offline": {
+      "type": "boolean"
+    },
+    "models": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "JSON integer token >= 1 (JSON Schema would also accept 1.0; the strict loader rejects float tokens)."
+    },
+    "spacing": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1000000,
+      "description": "Finite real gap in Angstrom along +x between consecutive chains for layout 'x'; must be >= 0 and <= 1000000."
+    },
+    "layout": {
+      "type": "string",
+      "pattern": "^\\s*(?:[xX]|[oO][rR][iI][gG][iI][nN])\\s*$",
+      "description": "Chain layout: 'x' (pack consecutive chains along +x using spacing) or 'origin' (each chain starts at the origin). Matching is case-insensitive with surrounding whitespace stripped; the loader normalizes the parsed spec to lowercase 'x'/'origin'."
+    },
+    "chemistry": {
+      "$ref": "#/$defs/chemistry"
+    }
+  },
+  "allOf": [
+    {
+      "oneOf": [
+        {
+          "required": ["residues"]
+        },
+        {
+          "required": ["chains"]
+        }
+      ]
+    },
+    {
+      "if": {
+        "required": ["chains"]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": ["secondary_structure"]
+            },
+            {
+              "required": ["cap"]
+            },
+            {
+              "required": ["rotamers"]
+            },
+            {
+              "required": ["stereoisomers"]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "preset": {
+      "type": "string",
+      "enum": ["l", "a", "b", "la", "lb"],
+      "description": "Secondary-structure preset: 'l' keeps geometry defaults, 'a' alpha helix, 'b' beta sheet, 'la' left-handed alpha helix and 'lb' mirror beta sheet."
+    },
+    "ss_pair": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "number"
+      }
+    },
+    "ss_entry": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/preset"
+        },
+        {
+          "$ref": "#/$defs/ss_pair"
+        }
+      ]
+    },
+    "secondary_structure": {
+      "description": "Preset name or a per-residue list of preset names and/or [phi, psi_im1] number pairs. The loader early-validates each entry as a preset or a pair of two finite real numbers with the spec path; the list length must equal the residue count (semantic).",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/preset"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ss_entry"
+          }
+        }
+      ]
+    },
+    "residues_value": {
+      "description": "Residue token string containing non-whitespace characters, or a non-empty array of such strings. Token syntax and catalog lookup are validated by the loader.",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      ]
+    },
+    "rotamers": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^(0|[1-9][0-9]*)$",
+        "not": {
+          "pattern": "[\\n\\r\\u2028\\u2029]"
+        }
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      }
+    },
+    "stereoisomers": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^(0|[1-9][0-9]*)$",
+        "not": {
+          "pattern": "[\\n\\r\\u2028\\u2029]"
+        }
+      },
+      "additionalProperties": {
+        "type": "string",
+        "enum": ["default", "alternate"]
+      }
+    },
+    "chain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chain_id", "residues"],
+      "properties": {
+        "chain_id": {
+          "type": "string",
+          "pattern": "^[!-~]$",
+          "maxLength": 1,
+          "not": {
+            "pattern": "[\\n\\r\\u2028\\u2029]"
+          }
+        },
+        "residues": {
+          "$ref": "#/$defs/residues_value"
+        },
+        "secondary_structure": {
+          "$ref": "#/$defs/secondary_structure"
+        },
+        "cap": {
+          "type": "integer",
+          "enum": [0, 1, 2, 3]
+        },
+        "rotamers": {
+          "$ref": "#/$defs/rotamers"
+        },
+        "stereoisomers": {
+          "$ref": "#/$defs/stereoisomers"
+        },
+        "offset": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Optional per-chain translation [dx, dy, dz] added after layout placement; each component is a finite real number with absolute value <= 1000000.",
+          "items": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000
+          }
+        }
+      }
+    },
+    "chemistry": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional RDKit chemistry post-processing options. An empty object {} or {\"add_hydrogens\": false} is a valid no-op request that skips RDKit and produces manifest chemistry null. optimize: true requires add_hydrogens: true; max_iters may only be supplied when optimize is true; force_field defaults to MMFF94 and is matched case-insensitively with surrounding whitespace stripped by the loader.",
+      "properties": {
+        "add_hydrogens": {
+          "type": "boolean"
+        },
+        "optimize": {
+          "type": "boolean"
+        },
+        "force_field": {
+          "type": "string",
+          "pattern": "^\\s*(?:[Mm][Mm][Ff][Ff]94|[Uu][Ff][Ff])\\s*$",
+          "description": "Force field name MMFF94 or UFF, matched case-insensitively with surrounding whitespace stripped and normalized to uppercase; defaults to MMFF94."
+        },
+        "max_iters": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000,
+          "description": "JSON integer token in 1..1000000 (allowed range 1..1,000,000); may only be present when optimize is true."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["optimize"],
+            "properties": {
+              "optimize": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "required": ["add_hydrogens"],
+            "properties": {
+              "add_hydrogens": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": ["max_iters"]
+          },
+          "then": {
+            "required": ["optimize"],
+            "properties": {
+              "optimize": {
+                "const": true
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

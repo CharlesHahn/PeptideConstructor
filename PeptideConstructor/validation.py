@@ -2,67 +2,143 @@
 
 The checks are deliberately limited to geometry and stereochemistry. They
 compare backbone bond lengths and angles against the reference constants in
-:mod:`PeptideConstructor.Geometry`, compare spec-residue side-chain bond
-lengths and angles against the residue spec, check peptide-bond planarity, cap
-and OXT placement, CA chirality against a supplied (optionally D/L) sequence,
-and simple heavy-atom clashes. Passing these checks says nothing about
-energetics or stability: no force field is evaluated, no energy is computed,
-and no coordinate is modified.
+:mod:`PeptideConstructor.Geometry`, compare standard-residue side-chain bond
+lengths and angles against the parent build trees in the residue library, and
+compare spec-residue side-chain bond lengths and angles against the residue
+spec. Reference builder geometry is used to check every bonded neighbour-pair
+sibling angle (including ring-closure bonds for Phe, Tyr, His, Trp, Pro and
+benzylation products), terminal C-OXT geometry, aromatic ring planarity and
+intra-residue nonbonded heavy-atom clashes; missing standard side-chain atoms
+are reported when the parent build tree is available. The implicit benzyl
+phenyl ring closure is recognized from the spec atom graph, not only from the
+``benzylation`` method name, so custom benzyl-like specs use the same
+reference bond graph; ring closures of other custom or CCD specs are not
+inferred unless declared by the parent table or CCD provenance. The module
+also checks peptide-bond planarity, cap and OXT placement, CA chirality
+against a supplied (optionally D/L) sequence, and inter-residue heavy-atom
+clashes. Passing these checks says nothing about energetics or stability: no
+force field is evaluated, no energy is computed, and no coordinate is
+modified.
 
-Only ``validate_structure(..., strict=True)`` raises an exception; the
-default behaviour is to report issues and leave the structure untouched.
+Multi-model, per-chain and inter-chain helpers
+(:func:`validate_structure_models`, :func:`validate_structure_chains`,
+:func:`check_interchain_clashes`) are provided for callers that validate
+larger structures.
+
+Standard residues and caps validate without the optional built-in parent
+side-chain data file (missing/unreadable data skips the optional standard
+side-chain checks gracefully).  In contrast, resolving a library product or
+CCD PDB name through the built-in residue library propagates missing/corrupt
+library data errors (``FileNotFoundError``/``ValueError`` naming the data
+path) instead of reporting a false ``unsupported_residue`` warning.
+
+Only ``validate_structure(..., strict=True)`` raises
+``PeptideValidationError`` for reported validation issues; invalid parameters
+raise ``ValueError`` and missing/corrupt built-in library data needed to
+resolve a library/CCD residue raises ``FileNotFoundError``/``ValueError``.
+The default behaviour is to report issues and leave the structure untouched.
 """
 
 import math
+import numbers
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Dict, List, Optional, Sequence, Tuple, Union
+from itertools import combinations
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from Bio.PDB.Atom import Atom
 from Bio.PDB.Chain import Chain
 from Bio.PDB.Residue import Residue
 from Bio.PDB.Structure import Structure
 from Bio.PDB.vectors import calc_angle, calc_dihedral
+import numpy as np
 
 from . import PeptideBuilder, residue_library
+from .constants import (
+    BACKBONE_ATOM_NAMES,
+    CAP_RESIDUES,
+    ONE_TO_THREE,
+    THREE_TO_ONE,
+)
 from .Geometry import Geo, geometry
+from .structure_utils import get_chain
 
 __all__ = [
     "THREE_TO_ONE",
+    "RING_PLANARITY_TOLERANCE",
     "PeptideValidationError",
     "ValidationIssue",
     "ValidationReport",
+    "check_interchain_clashes",
     "validate_structure",
+    "validate_structure_chains",
+    "validate_structure_models",
 ]
 
-# Standard amino acids only; the deprecated Bio.PDB.Polypeptide helpers
-# are intentionally avoided.
-THREE_TO_ONE: Dict[str, str] = {
-    "ALA": "A",
-    "ARG": "R",
-    "ASN": "N",
-    "ASP": "D",
-    "CYS": "C",
-    "GLN": "Q",
-    "GLU": "E",
-    "GLY": "G",
-    "HIS": "H",
-    "ILE": "I",
-    "LEU": "L",
-    "LYS": "K",
-    "MET": "M",
-    "PHE": "F",
-    "PRO": "P",
-    "SER": "S",
-    "THR": "T",
-    "TRP": "W",
-    "TYR": "Y",
-    "VAL": "V",
+# Backward-compatible aliases for the shared symbol tables in
+# :mod:`PeptideConstructor.constants`.
+_CAP_RESIDUES = CAP_RESIDUES
+_STANDARD_BACKBONE = BACKBONE_ATOM_NAMES
+_ONE_TO_THREE = ONE_TO_THREE
+
+# Maximum allowed out-of-plane deviation of aromatic ring atoms from their
+# best-fit plane, in Angstrom. Aromatic rings are essentially planar; 0.1 A
+# flags significant puckering while tolerating PDB coordinate rounding
+# (0.001 A) and tiny builder round-off.
+RING_PLANARITY_TOLERANCE = 0.1
+
+# Ring-closure bonds omitted from the side-chain build trees of the standard
+# aromatic/cyclic parents (F, Y, H, W, P). Expected lengths are derived from
+# the corrected standard reference geometry in Geometry.py (and the built-in
+# parent catalog generated from it): PHE/TYR regular benzene ring CE2-CZ
+# 1.39 A; HIS imidazole closure CE1-NE2 1.3528 A; TRP fused indole five-ring
+# closure NE1-CE2 1.3818 A and regular benzene ring CH2-CZ3 1.39 A; PRO
+# pyrrolidine ring closure N-CD 1.4802 A (computed from Geometry.ProGeo; the
+# wwPDB CCD HYP fixture's pyrrolidine N-CD ideal length is about 1.486 A).
+# Lowercase D parents use the same mirror-invariant lengths and angles.
+_RING_CLOSURE_BONDS: Dict[str, Tuple[Tuple[str, str, float], ...]] = {
+    "F": (("CE2", "CZ", 1.39),),
+    "Y": (("CE2", "CZ", 1.39),),
+    "H": (("CE1", "NE2", 1.3528),),
+    "W": (("NE1", "CE2", 1.3818), ("CH2", "CZ3", 1.39)),
+    "P": (("N", "CD", 1.4802),),
 }
 
-_CAP_RESIDUES = ("ACE", "NME")
-_STANDARD_BACKBONE = ("N", "CA", "C", "O")
-_ONE_TO_THREE = {letter: name for name, letter in THREE_TO_ONE.items()}
+# Benzylation products build a six-membered phenyl ring C2-C3-C4-C5-C6-C7
+# from the placement tree; the final ring-closure bond C2-C7 (ideal aromatic
+# C-C length 1.395 A) is implicit in the tree and added to the reference bond
+# graph for sibling-angle and intra-residue clash checks. The phenyl placement
+# chain (C3 anchored on C2, C4 on C3, ..., C7 on C6; C2 may anchor on the
+# benzylic C1 or another atom) is recognized from the spec atom graph so
+# custom specs cloned from a benzyl product (method None) get the same
+# closure; specs with method "benzylation" keep the closure as before.
+_BENZYL_RING_CLOSURE_BONDS: Tuple[Tuple[str, str], ...] = (("C2", "C7"),)
+_BENZYL_RING_PLACEMENT_CHAIN: Tuple[Tuple[str, str], ...] = (
+    ("C3", "C2"),
+    ("C4", "C3"),
+    ("C5", "C4"),
+    ("C6", "C5"),
+    ("C7", "C6"),
+)
+
+# Aromatic rings validated for planarity for standard and spec parents.
+# Proline is a saturated, puckered five-membered ring, so it is checked for
+# closure only.
+_AROMATIC_RINGS: Dict[str, Tuple[Tuple[str, ...], ...]] = {
+    "F": (("CG", "CD1", "CE1", "CZ", "CE2", "CD2"),),
+    "Y": (("CG", "CD1", "CE1", "CZ", "CE2", "CD2"),),
+    "H": (("CG", "ND1", "CE1", "NE2", "CD2"),),
+    "W": (
+        ("CG", "CD1", "NE1", "CE2", "CD2"),
+        ("CD2", "CE2", "CZ2", "CH2", "CZ3", "CE3"),
+    ),
+}
+
+# Terminal carboxylate OXT reference geometry used by the builder
+# (``PeptideBuilder.add_terminal_OXT`` defaults to a 1.23 A C-OXT bond and
+# places OXT at the reference CA-C-O angle opposite the carbonyl oxygen).
+_OXT_LENGTH = 1.23
+_ATOM_SPECS_UNSET = object()
 
 
 @dataclass(frozen=True)
@@ -75,6 +151,27 @@ class ValidationIssue:
     message: str
     value: Optional[float] = None
     expected: Optional[float] = None
+
+
+@dataclass(frozen=True)
+class _ResidueReferenceGeometry:
+    """Immutable reference geometry derived from the builder for one residue.
+
+    ``coords`` maps atom names to finite reference coordinates; ``edges`` is
+    the reference heavy-atom bond graph (backbone, side-chain placement tree,
+    ring-closure bonds and, for CCD specs, parsed CCD heavy bonds); ``angles``
+    lists every bonded neighbour-pair triplet with its reference angle in
+    degrees. Only immutable tuples are cached, never mutable Bio.PDB objects.
+    """
+
+    coords: Tuple[Tuple[str, float, float, float], ...]
+    edges: Tuple[Tuple[str, str], ...]
+    angles: Tuple[Tuple[str, str, str, float], ...]
+
+    def coord_map(self) -> Dict[str, Tuple[float, float, float]]:
+        return {
+            name: (x, y, z) for name, x, y, z in self.coords
+        }
 
 
 @dataclass
@@ -160,22 +257,8 @@ class PeptideValidationError(ValueError):
 
 
 def _get_chain(structure: Structure, model_id: int, chain_id: str) -> Chain:
-    """Return ``structure[model_id][chain_id]`` with a clear error message."""
-    try:
-        model = structure[model_id]
-    except KeyError as error:
-        raise ValueError(
-            "Model {} not found in the structure".format(model_id)
-        ) from error
-    try:
-        return model[chain_id]
-    except KeyError as error:
-        available = [chain.id for chain in model.get_chains()]
-        raise ValueError(
-            "Chain {!r} not found in model {} (available chains: {})".format(
-                chain_id, model_id, available
-            )
-        ) from error
+    """Compatibility wrapper around :func:`structure_utils.get_chain`."""
+    return get_chain(structure, model_id, chain_id)
 
 
 def _atom(residue: Residue, name: str) -> Optional[Atom]:
@@ -308,6 +391,702 @@ def _add_issue(
     )
 
 
+def _validate_real_parameter(
+    name: str, value: object, *, allow_zero: bool
+) -> float:
+    """Validate a finite real tolerance/cutoff parameter."""
+    qualifier = "non-negative" if allow_zero else "positive"
+    message = (
+        "{} must be a finite {} real number, got {!r}".format(
+            name, qualifier, value
+        )
+    )
+    if isinstance(value, (bool, np.bool_)) or not isinstance(
+        value, numbers.Real
+    ):
+        raise ValueError(message)
+    try:
+        numeric = float(value)
+    except (OverflowError, TypeError, ValueError) as error:
+        raise ValueError(message) from error
+    if not math.isfinite(numeric):
+        raise ValueError(message)
+    if allow_zero:
+        if numeric < 0.0:
+            raise ValueError(message)
+    elif numeric <= 0.0:
+        raise ValueError(message)
+    return numeric
+
+
+def _validate_bool_parameter(name: str, value: object) -> bool:
+    """Validate a boolean flag parameter without accepting truthy non-bools."""
+    if not isinstance(value, bool):
+        raise ValueError(
+            "{} must be a bool, got {!r}".format(name, value)
+        )
+    return value
+
+
+def _normalized_edge(atom_a: str, atom_b: str) -> Tuple[str, str]:
+    if atom_a <= atom_b:
+        return (atom_a, atom_b)
+    return (atom_b, atom_a)
+
+
+def _triplet_key(atom_a: str, center: str, atom_c: str) -> Tuple[str, str, str]:
+    if atom_a <= atom_c:
+        return (atom_a, center, atom_c)
+    return (atom_c, center, atom_a)
+
+
+def _vector_angle_degrees(
+    point_a: Sequence[float],
+    point_b: Sequence[float],
+    point_c: Sequence[float],
+) -> float:
+    u = (
+        point_a[0] - point_b[0],
+        point_a[1] - point_b[1],
+        point_a[2] - point_b[2],
+    )
+    v = (
+        point_c[0] - point_b[0],
+        point_c[1] - point_b[1],
+        point_c[2] - point_b[2],
+    )
+    norm_u = math.sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2])
+    norm_v = math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+    if norm_u <= 1e-12 or norm_v <= 1e-12:
+        raise ValueError("degenerate angle: coincident reference atoms")
+    cosine = (
+        u[0] * v[0] + u[1] * v[1] + u[2] * v[2]
+    ) / (norm_u * norm_v)
+    cosine = max(-1.0, min(1.0, cosine))
+    return math.degrees(math.acos(cosine))
+
+
+def _builder_residue_coords(residue: Residue) -> Dict[str, Tuple[float, float, float]]:
+    coords: Dict[str, Tuple[float, float, float]] = {}
+    for atom in residue.get_atoms():
+        name = atom.get_name()
+        if not isinstance(name, str) or not name:
+            continue
+        try:
+            raw = atom.get_coord()
+            values = (
+                float(raw[0]),
+                float(raw[1]),
+                float(raw[2]),
+            )
+        except (AttributeError, IndexError, TypeError, ValueError):
+            continue
+        if all(math.isfinite(value) for value in values):
+            coords[name] = values
+    return coords
+
+
+def _build_reference_geometry(
+    coords_map: Mapping[str, Tuple[float, float, float]],
+    edges: Sequence[Tuple[str, str]],
+) -> Optional[_ResidueReferenceGeometry]:
+    if not {"N", "CA", "C"} <= set(coords_map):
+        return None
+    valid_edges = set()
+    ordered_edges: List[Tuple[str, str]] = []
+    for atom_a, atom_b in edges:
+        if (
+            not isinstance(atom_a, str)
+            or not isinstance(atom_b, str)
+            or not atom_a
+            or not atom_b
+            or atom_a == atom_b
+        ):
+            continue
+        if atom_a not in coords_map or atom_b not in coords_map:
+            continue
+        edge = _normalized_edge(atom_a, atom_b)
+        if edge in valid_edges:
+            continue
+        valid_edges.add(edge)
+        ordered_edges.append(edge)
+    adjacency: Dict[str, List[str]] = {}
+    for atom_a, atom_b in ordered_edges:
+        adjacency.setdefault(atom_a, []).append(atom_b)
+        adjacency.setdefault(atom_b, []).append(atom_a)
+    angles: List[Tuple[str, str, str, float]] = []
+    for center in sorted(adjacency):
+        neighbors = list(dict.fromkeys(adjacency[center]))
+        for atom_a, atom_b in combinations(neighbors, 2):
+            try:
+                expected = _vector_angle_degrees(
+                    coords_map[atom_a],
+                    coords_map[center],
+                    coords_map[atom_b],
+                )
+            except (ArithmeticError, IndexError, TypeError, ValueError):
+                continue
+            if math.isfinite(expected):
+                angles.append((atom_a, center, atom_b, expected))
+    coords_tuple = tuple(
+        (name, coords_map[name][0], coords_map[name][1], coords_map[name][2])
+        for name in sorted(coords_map)
+    )
+    return _ResidueReferenceGeometry(
+        coords=coords_tuple,
+        edges=tuple(sorted(valid_edges)),
+        angles=tuple(angles),
+    )
+
+
+def _atom_specs_signature(atom_specs: Sequence[object]):
+    parts = []
+    for atom_spec in atom_specs:
+        try:
+            name = atom_spec.name
+            element = atom_spec.element
+            refs = tuple(atom_spec.refs)
+            length = float(atom_spec.length)
+            angle = float(atom_spec.angle)
+            dihedral = float(atom_spec.dihedral)
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            return None
+        if not isinstance(name, str) or not name:
+            return None
+        if (
+            len(refs) != 3
+            or not all(isinstance(ref, str) and ref for ref in refs)
+            or len(set(refs)) != 3
+            or name in refs
+        ):
+            return None
+        if not all(
+            math.isfinite(value) for value in (length, angle, dihedral)
+        ):
+            return None
+        parts.append(
+            (
+                name,
+                element if isinstance(element, str) else str(element),
+                refs,
+                length,
+                angle,
+                dihedral,
+            )
+        )
+    return tuple(parts)
+
+
+_STANDARD_REFERENCE_CACHE: Dict[
+    object, _ResidueReferenceGeometry
+] = {}
+_SPEC_REFERENCE_CACHE: Dict[object, _ResidueReferenceGeometry] = {}
+
+
+def _standard_parent_sidechain_atoms(parent_key):
+    if not isinstance(parent_key, str) or not parent_key:
+        return None
+    try:
+        return residue_library.get_parent_sidechain_atoms(parent_key)
+    except (FileNotFoundError, OSError, TypeError, ValueError):
+        return None
+
+
+def _get_standard_reference_geometry(
+    parent_key: str,
+) -> Optional[_ResidueReferenceGeometry]:
+    if not isinstance(parent_key, str) or not parent_key:
+        return None
+    parent_atoms = _standard_parent_sidechain_atoms(parent_key)
+    if parent_atoms is None:
+        return None
+    signature = _atom_specs_signature(parent_atoms)
+    if signature is None:
+        return None
+    canonical = parent_key.upper()
+    cache_key = ("standard", canonical, signature)
+    cached = _STANDARD_REFERENCE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    from . import PeptideBuilder as builder_module
+
+    try:
+        structure = builder_module.initialize_res(canonical)
+        reference_residue = next(iter(structure[0]["A"]))
+    except (
+        ArithmeticError,
+        AttributeError,
+        FileNotFoundError,
+        IndexError,
+        KeyError,
+        OSError,
+        OverflowError,
+        TypeError,
+        ValueError,
+    ):
+        return None
+    coords = _builder_residue_coords(reference_residue)
+    if not {"N", "CA", "C"} <= set(coords):
+        return None
+    edges: List[Tuple[str, str]] = [("N", "CA"), ("CA", "C"), ("C", "O")]
+    for name, _element, refs, _length, _angle, _dihedral in signature:
+        edges.append((name, refs[2]))
+    for atom_a, atom_b, _expected_length in _RING_CLOSURE_BONDS.get(
+        canonical, ()
+    ):
+        edges.append((atom_a, atom_b))
+    reference = _build_reference_geometry(coords, edges)
+    if reference is not None:
+        _STANDARD_REFERENCE_CACHE[cache_key] = reference
+    return reference
+
+
+def _spec_ccd_extra_bonds(spec) -> Tuple[Tuple[str, str], ...]:
+    """Return parsed CCD heavy-atom bonds beyond the placement tree."""
+    if getattr(spec, "method", None) != "ccd":
+        return ()
+    provenance = getattr(spec, "provenance", None)
+    if not isinstance(provenance, Mapping):
+        return ()
+    metadata = provenance.get("chem_comp_metadata")
+    if not isinstance(metadata, Mapping):
+        return ()
+    heavy_bond_orders = metadata.get("heavy_bond_orders")
+    if not isinstance(heavy_bond_orders, Mapping):
+        return ()
+    edges = set()
+    for key in heavy_bond_orders:
+        if not isinstance(key, str):
+            continue
+        parts = key.split("-")
+        if len(parts) != 2:
+            continue
+        atom_a, atom_b = parts
+        if not atom_a or not atom_b or atom_a == atom_b:
+            continue
+        edges.add(_normalized_edge(atom_a, atom_b))
+    return tuple(sorted(edges))
+
+
+def _spec_has_benzyl_ring_chain(spec) -> bool:
+    """Return whether the spec atom graph contains the benzyl ring chain."""
+    try:
+        atoms = tuple(getattr(spec, "atoms"))
+    except (AttributeError, TypeError):
+        return False
+    parent_of = {}
+    for atom in atoms:
+        try:
+            name = atom.name
+            refs = tuple(atom.refs)
+        except (AttributeError, TypeError):
+            return False
+        if not isinstance(name, str) or not name or len(refs) != 3:
+            return False
+        parent_of[name] = refs[2]
+    if "C2" not in parent_of:
+        return False
+    return all(
+        parent_of.get(child) == parent
+        for child, parent in _BENZYL_RING_PLACEMENT_CHAIN
+    )
+
+
+def _spec_extra_bonds(spec) -> Tuple[Tuple[str, str], ...]:
+    """Return heavy-atom bonds beyond the placement tree.
+
+    Includes parent ring-closure bonds for the spec parent, parsed CCD
+    heavy-atom bonds (from ``chem_comp_metadata`` for CCD specs) and the
+    implicit benzyl phenyl ring closure C2-C7, recognized from the atom
+    placement chain or an explicit ``method == "benzylation"``. All returned
+    edges are part of the reference cache signature, so specs with different
+    effective closure graphs never share a cached reference. Ring closures of
+    arbitrary custom specs (and custom specs cloned from CCD specs without
+    CCD provenance) are not inferred.
+    """
+    edges = set()
+    parent = getattr(spec, "parent", None)
+    if isinstance(parent, str) and parent:
+        for atom_a, atom_b, _expected_length in _RING_CLOSURE_BONDS.get(
+            parent.upper(), ()
+        ):
+            edges.add(_normalized_edge(atom_a, atom_b))
+    edges.update(_spec_ccd_extra_bonds(spec))
+    if getattr(spec, "method", None) == "benzylation" or (
+        _spec_has_benzyl_ring_chain(spec)
+    ):
+        for atom_a, atom_b in _BENZYL_RING_CLOSURE_BONDS:
+            edges.add(_normalized_edge(atom_a, atom_b))
+    return tuple(sorted(edges))
+
+
+def _spec_reference_signature(spec):
+    parent = getattr(spec, "parent", None)
+    if not isinstance(parent, str) or not parent:
+        return None
+    try:
+        atoms = tuple(getattr(spec, "atoms"))
+    except (AttributeError, TypeError):
+        return None
+    placed = {"N", "CA", "C", "O"}
+    parts = []
+    for atom_spec in atoms:
+        try:
+            name = atom_spec.name
+            element = atom_spec.element
+            refs = tuple(atom_spec.refs)
+            length = float(atom_spec.length)
+            angle = float(atom_spec.angle)
+            dihedral = float(atom_spec.dihedral)
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            return None
+        if not isinstance(name, str) or not name or name in placed:
+            return None
+        if (
+            len(refs) != 3
+            or not all(isinstance(ref, str) and ref for ref in refs)
+            or len(set(refs)) != 3
+            or name in refs
+        ):
+            return None
+        if any(ref not in placed for ref in refs):
+            return None
+        if not all(
+            math.isfinite(value) for value in (length, angle, dihedral)
+        ):
+            return None
+        parts.append(
+            (
+                name,
+                element if isinstance(element, str) else str(element),
+                refs,
+                length,
+                angle,
+                dihedral,
+            )
+        )
+        placed.add(name)
+    return (parent, tuple(parts), _spec_extra_bonds(spec))
+
+
+def _get_spec_reference_geometry(
+    spec,
+) -> Optional[_ResidueReferenceGeometry]:
+    signature = _spec_reference_signature(spec)
+    if signature is None:
+        return None
+    cached = _SPEC_REFERENCE_CACHE.get(signature)
+    if cached is not None:
+        return cached
+    parent = signature[0]
+    from . import PeptideBuilder as builder_module
+    from .residue_spec import SpecGeo
+
+    try:
+        spec_geo = SpecGeo(spec, geometry(parent))
+        structure = builder_module.initialize_res(spec_geo)
+        reference_residue = next(iter(structure[0]["A"]))
+    except (
+        ArithmeticError,
+        AttributeError,
+        FileNotFoundError,
+        IndexError,
+        KeyError,
+        OSError,
+        OverflowError,
+        TypeError,
+        ValueError,
+    ):
+        return None
+    coords = _builder_residue_coords(reference_residue)
+    if not {"N", "CA", "C"} <= set(coords):
+        return None
+    edges: List[Tuple[str, str]] = [("N", "CA"), ("CA", "C"), ("C", "O")]
+    for name, _element, refs, _length, _angle, _dihedral in signature[1]:
+        edges.append((name, refs[2]))
+    edges.extend(signature[2])
+    reference = _build_reference_geometry(coords, edges)
+    if reference is not None:
+        _SPEC_REFERENCE_CACHE[signature] = reference
+    return reference
+
+
+def _backbone_prechecked_triplets() -> set:
+    return {
+        _triplet_key("N", "CA", "C"),
+        _triplet_key("CA", "C", "O"),
+    }
+
+
+def _atom_spec_prechecked_triplets(atom_specs) -> set:
+    checked = set()
+    if not atom_specs:
+        return checked
+    for atom_spec in atom_specs:
+        try:
+            name = atom_spec.name
+            refs = tuple(atom_spec.refs)
+            expected_length = float(atom_spec.length)
+            expected_angle = float(atom_spec.angle)
+        except (AttributeError, OverflowError, TypeError, ValueError):
+            continue
+        if (
+            not isinstance(name, str)
+            or not name
+            or len(refs) != 3
+            or not all(isinstance(ref, str) and ref for ref in refs)
+            or len(set(refs)) != 3
+            or name in refs
+        ):
+            continue
+        if not (
+            math.isfinite(expected_length)
+            and math.isfinite(expected_angle)
+        ):
+            continue
+        checked.add(_triplet_key(refs[1], refs[2], name))
+    return checked
+
+
+def _check_reference_sibling_angles(
+    report: ValidationReport,
+    residue: Residue,
+    reference: _ResidueReferenceGeometry,
+    angle_tolerance: float,
+    prechecked_triplets,
+    non_finite_residues=None,
+) -> None:
+    if reference is None:
+        return
+    if id(residue) in (non_finite_residues or ()):
+        return
+    residue_id = residue.id[1]
+    for atom_a, center, atom_b, expected in reference.angles:
+        if _triplet_key(atom_a, center, atom_b) in prechecked_triplets:
+            continue
+        atoms = _atoms(residue, (atom_a, center, atom_b))
+        if atoms is None:
+            continue
+        if not all(
+            _atom_has_finite_coordinates(atom) for atom in atoms
+        ):
+            continue
+        if not math.isfinite(expected):
+            continue
+        try:
+            value = _angle_degrees(atoms[0], atoms[1], atoms[2])
+        except (
+            ArithmeticError,
+            AttributeError,
+            IndexError,
+            TypeError,
+            ValueError,
+        ):
+            continue
+        if not math.isfinite(value):
+            continue
+        if abs(value - expected) > angle_tolerance:
+            _add_issue(
+                report,
+                "warning",
+                "bond_angle",
+                residue_id,
+                "Angle {}-{}-{} deviates from the reference value".format(
+                    atom_a, center, atom_b
+                ),
+                value=value,
+                expected=expected,
+            )
+
+
+def _check_intra_residue_clashes(
+    report: ValidationReport,
+    residue: Residue,
+    reference: _ResidueReferenceGeometry,
+    clash_cutoff: Optional[float],
+    non_finite_residues=None,
+) -> None:
+    """Report nonbonded heavy-atom pairs closer than ``clash_cutoff``.
+
+    Directly bonded heavy-atom pairs from the reference bond graph (plus the
+    terminal C-OXT bond when OXT is present) are excluded; 1-3 and longer
+    nonbonded pairs are checked so collapsed bond angles and steric overlaps
+    are still reported. Hydrogens and non-finite residues are skipped.
+    """
+    if reference is None or clash_cutoff is None:
+        return
+    if id(residue) in (non_finite_residues or ()):
+        return
+    residue_id = residue.id[1]
+    heavy_atoms = []
+    for atom in residue.get_atoms():
+        element = (getattr(atom, "element", "") or "").strip().upper()
+        if element in ("H", "D", "T"):
+            continue
+        heavy_atoms.append(atom)
+    if len(heavy_atoms) < 2:
+        return
+    bonded = set()
+    for atom_a, atom_b in reference.edges:
+        bonded.add((atom_a, atom_b))
+        bonded.add((atom_b, atom_a))
+    if "OXT" in residue and "C" in residue:
+        bonded.add(("C", "OXT"))
+        bonded.add(("OXT", "C"))
+    for first_index in range(len(heavy_atoms)):
+        atom_a = heavy_atoms[first_index]
+        name_a = atom_a.get_name()
+        if not _atom_has_finite_coordinates(atom_a):
+            continue
+        for second_index in range(first_index + 1, len(heavy_atoms)):
+            atom_b = heavy_atoms[second_index]
+            name_b = atom_b.get_name()
+            if (name_a, name_b) in bonded:
+                continue
+            if not _atom_has_finite_coordinates(atom_b):
+                continue
+            try:
+                distance = _distance(atom_a, atom_b)
+            except (
+                ArithmeticError,
+                AttributeError,
+                IndexError,
+                TypeError,
+                ValueError,
+            ):
+                continue
+            if not math.isfinite(distance):
+                continue
+            if distance < clash_cutoff:
+                _add_issue(
+                    report,
+                    "warning",
+                    "intra_residue_clash",
+                    residue_id,
+                    "Intra-residue clash: atom {} clashes with atom {} of "
+                    "residue {} at {:.3f} A".format(
+                        name_a, name_b, residue_id, distance
+                    ),
+                    value=distance,
+                    expected=clash_cutoff,
+                )
+
+
+def _check_residue_reference_checks(
+    report: ValidationReport,
+    residue: Residue,
+    reference: Optional[_ResidueReferenceGeometry],
+    angle_tolerance: float,
+    clash_cutoff: Optional[float],
+    prechecked_triplets,
+    non_finite_residues=None,
+) -> None:
+    if reference is None:
+        return
+    if id(residue) in (non_finite_residues or ()):
+        return
+    _check_reference_sibling_angles(
+        report,
+        residue,
+        reference,
+        angle_tolerance,
+        prechecked_triplets,
+        non_finite_residues,
+    )
+    if clash_cutoff is not None:
+        _check_intra_residue_clashes(
+            report,
+            residue,
+            reference,
+            clash_cutoff,
+            non_finite_residues,
+        )
+
+
+def _check_oxt_geometry(
+    report: ValidationReport,
+    residue: Residue,
+    expected_angle: Optional[float],
+    bond_tolerance: float,
+    angle_tolerance: float,
+    non_finite_residues=None,
+) -> None:
+    if "OXT" not in residue:
+        return
+    if id(residue) in (non_finite_residues or ()):
+        return
+    atoms = _atoms(residue, ("CA", "C", "O", "OXT"))
+    if atoms is None:
+        return
+    if not all(_atom_has_finite_coordinates(atom) for atom in atoms):
+        return
+    ca_atom, c_atom, _o_atom, oxt_atom = atoms
+    residue_id = residue.id[1]
+    try:
+        length = _distance(c_atom, oxt_atom)
+    except (
+        ArithmeticError,
+        AttributeError,
+        IndexError,
+        TypeError,
+        ValueError,
+    ):
+        length = None
+    if (
+        length is not None
+        and math.isfinite(length)
+        and abs(length - _OXT_LENGTH) > bond_tolerance
+    ):
+        _add_issue(
+            report,
+            "warning",
+            "bond_length",
+            residue_id,
+            "Bond C-OXT deviates from the reference length",
+            value=length,
+            expected=_OXT_LENGTH,
+        )
+    if expected_angle is None:
+        return
+    try:
+        expected = float(expected_angle)
+    except (TypeError, ValueError, OverflowError):
+        return
+    if not math.isfinite(expected):
+        return
+    try:
+        actual = _angle_degrees(ca_atom, c_atom, oxt_atom)
+    except (
+        ArithmeticError,
+        AttributeError,
+        IndexError,
+        TypeError,
+        ValueError,
+    ):
+        return
+    if not math.isfinite(actual):
+        return
+    if abs(actual - expected) > angle_tolerance:
+        _add_issue(
+            report,
+            "warning",
+            "bond_angle",
+            residue_id,
+            "Angle CA-C-OXT deviates from the reference value",
+            value=actual,
+            expected=expected,
+        )
+
+
+def _oxt_reference_angle(parent_key) -> Optional[float]:
+    if not isinstance(parent_key, str) or not parent_key:
+        return None
+    try:
+        return float(geometry(parent_key).CA_C_O_angle)
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
 def _check_duplicate_atoms(
     report: ValidationReport, residue: Residue
 ) -> None:
@@ -367,10 +1146,66 @@ def _check_standard_residue(
     residue: Residue,
     position: int,
     n_residues: int,
+    parent_key: Optional[str] = None,
+    bond_tolerance: float = 0.05,
+    angle_tolerance: float = 5.0,
+    non_finite_residues=None,
+    clash_cutoff: Optional[float] = None,
 ) -> None:
     _check_duplicate_atoms(report, residue)
     _check_oxt_position(report, residue, position, n_residues, is_cap=False)
     _check_missing_atoms(report, residue, _STANDARD_BACKBONE)
+    parent_atoms = (
+        _standard_parent_sidechain_atoms(parent_key)
+        if parent_key is not None
+        else None
+    )
+    if parent_atoms:
+        _check_missing_atoms(
+            report,
+            residue,
+            tuple(atom_spec.name for atom_spec in parent_atoms),
+        )
+    if parent_key is not None:
+        _check_standard_sidechain_geometry(
+            report,
+            residue,
+            parent_key,
+            bond_tolerance,
+            angle_tolerance,
+            non_finite_residues,
+            atom_specs=parent_atoms,
+        )
+        if position == n_residues - 1:
+            _check_oxt_geometry(
+                report,
+                residue,
+                _oxt_reference_angle(parent_key),
+                bond_tolerance,
+                angle_tolerance,
+                non_finite_residues,
+            )
+        _check_parent_ring_geometry(
+            report,
+            residue,
+            parent_key,
+            bond_tolerance,
+            non_finite_residues,
+        )
+        if parent_atoms is not None:
+            reference = _get_standard_reference_geometry(parent_key)
+            prechecked = _backbone_prechecked_triplets() | (
+                _atom_spec_prechecked_triplets(parent_atoms)
+            )
+            _check_residue_reference_checks(
+                report,
+                residue,
+                reference,
+                angle_tolerance,
+                clash_cutoff,
+                prechecked,
+                non_finite_residues,
+            )
 
 
 def _check_library_residue(
@@ -382,6 +1217,7 @@ def _check_library_residue(
     bond_tolerance: float = 0.05,
     angle_tolerance: float = 5.0,
     non_finite_residues=None,
+    clash_cutoff: Optional[float] = None,
 ) -> None:
     _check_duplicate_atoms(report, residue)
     _check_oxt_position(report, residue, position, n_residues, is_cap=False)
@@ -395,6 +1231,36 @@ def _check_library_residue(
         spec,
         bond_tolerance,
         angle_tolerance,
+        non_finite_residues,
+    )
+    parent = getattr(spec, "parent", None)
+    _check_parent_ring_geometry(
+        report,
+        residue,
+        parent,
+        bond_tolerance,
+        non_finite_residues,
+    )
+    if position == n_residues - 1:
+        _check_oxt_geometry(
+            report,
+            residue,
+            _oxt_reference_angle(parent),
+            bond_tolerance,
+            angle_tolerance,
+            non_finite_residues,
+        )
+    reference = _get_spec_reference_geometry(spec)
+    prechecked = _backbone_prechecked_triplets() | (
+        _atom_spec_prechecked_triplets(getattr(spec, "atoms", ()))
+    )
+    _check_residue_reference_checks(
+        report,
+        residue,
+        reference,
+        angle_tolerance,
+        clash_cutoff,
+        prechecked,
         non_finite_residues,
     )
 
@@ -426,9 +1292,28 @@ def _check_sidechain_geometry(
     atom-presence and non-finite-coordinate checks instead of generating
     misleading geometry warnings.
     """
+    atom_specs = getattr(spec, "atoms", None)
+    _check_atom_specs_geometry(
+        report,
+        residue,
+        atom_specs,
+        bond_tolerance,
+        angle_tolerance,
+        non_finite_residues,
+    )
+
+
+def _check_atom_specs_geometry(
+    report: ValidationReport,
+    residue: Residue,
+    atom_specs,
+    bond_tolerance: float,
+    angle_tolerance: float,
+    non_finite_residues=None,
+) -> None:
+    """Check AtomSpecs (spec or standard parent) geometrically."""
     if id(residue) in (non_finite_residues or ()):
         return
-    atom_specs = getattr(spec, "atoms", None)
     if not atom_specs:
         return
     residue_id = residue.id[1]
@@ -494,6 +1379,144 @@ def _check_sidechain_geometry(
             ValueError,
         ):
             continue
+
+
+def _check_standard_sidechain_geometry(
+    report: ValidationReport,
+    residue: Residue,
+    parent_key: str,
+    bond_tolerance: float,
+    angle_tolerance: float,
+    non_finite_residues=None,
+    atom_specs=_ATOM_SPECS_UNSET,
+) -> None:
+    """Check a standard residue side chain against its L parent build tree.
+
+    The same AtomSpec tree is used for L and D coordinates because bond
+    lengths and angles are invariant under mirror inversion; PDB standard
+    residue names do not encode chirality, so the L parent key is used for
+    both. If the built-in residue library data is missing or unreadable the
+    side-chain check is skipped gracefully: standard validation must keep
+    working without the optional catalog data.
+    """
+    if not isinstance(parent_key, str) or not parent_key:
+        return
+    if atom_specs is _ATOM_SPECS_UNSET:
+        atom_specs = _standard_parent_sidechain_atoms(parent_key)
+    if atom_specs is None:
+        return
+    _check_atom_specs_geometry(
+        report,
+        residue,
+        atom_specs,
+        bond_tolerance,
+        angle_tolerance,
+        non_finite_residues,
+    )
+
+
+def _ring_plane_max_deviation(ring_atoms: Sequence[Atom]) -> float:
+    """Return the maximum distance of ring atoms from their best-fit plane."""
+    points = np.array(
+        [
+            [float(atom.get_coord()[index]) for index in range(3)]
+            for atom in ring_atoms
+        ],
+        dtype=float,
+    )
+    centered = points - points.mean(axis=0)
+    _, _, vh = np.linalg.svd(centered, full_matrices=False)
+    normal = vh[-1]
+    return float(np.max(np.abs(centered @ normal)))
+
+
+def _check_parent_ring_geometry(
+    report: ValidationReport,
+    residue: Residue,
+    parent,
+    bond_tolerance: float,
+    non_finite_residues=None,
+) -> None:
+    """Check parent ring-closure bonds and aromatic ring planarity.
+
+    Standard side-chain build trees place ``CZ``/``NE2``/``CH2``/``CD`` from
+    three earlier atoms, leaving the final ring-closure bond implicit. The
+    known closure bonds of parents F, Y, H, W and P are checked against the
+    corrected reference constants in ``_RING_CLOSURE_BONDS``; aromatic rings
+    of F, Y, H and W are checked for planarity against
+    ``RING_PLANARITY_TOLERANCE``. Proline is a saturated puckered ring and is
+    checked for closure only. Checks run only when all required ring atoms
+    exist with finite coordinates, so partial custom specs and non-finite
+    residues are skipped gracefully; novel rings added by custom/CCD residues
+    are not inferred from the parent.
+    """
+    if not isinstance(parent, str) or not parent:
+        return
+    if id(residue) in (non_finite_residues or ()):
+        return
+    parent_key = parent.upper()
+    residue_id = residue.id[1]
+
+    for atom_a, atom_b, expected_length in _RING_CLOSURE_BONDS.get(
+        parent_key, ()
+    ):
+        pair = _atoms(residue, (atom_a, atom_b))
+        if pair is None:
+            continue
+        if not all(_atom_has_finite_coordinates(atom) for atom in pair):
+            continue
+        try:
+            value = _distance(pair[0], pair[1])
+        except (ArithmeticError, TypeError, ValueError):
+            continue
+        if not math.isfinite(value):
+            continue
+        if abs(value - expected_length) > bond_tolerance:
+            _add_issue(
+                report,
+                "warning",
+                "bond_length",
+                residue_id,
+                "Ring-closure bond {}-{} deviates from the reference "
+                "length".format(atom_a, atom_b),
+                value=value,
+                expected=expected_length,
+            )
+
+    for ring in _AROMATIC_RINGS.get(parent_key, ()):
+        ring_atoms = _atoms(residue, ring)
+        if ring_atoms is None:
+            continue
+        if not all(
+            _atom_has_finite_coordinates(atom) for atom in ring_atoms
+        ):
+            continue
+        try:
+            deviation = _ring_plane_max_deviation(ring_atoms)
+        except (
+            ArithmeticError,
+            TypeError,
+            ValueError,
+            np.linalg.LinAlgError,
+        ):
+            continue
+        if not math.isfinite(deviation):
+            continue
+        if deviation > RING_PLANARITY_TOLERANCE:
+            _add_issue(
+                report,
+                "warning",
+                "ring_nonplanar",
+                residue_id,
+                "Aromatic ring {} is not planar (max deviation {:.3f} A "
+                "exceeds {:.3f} A)".format(
+                    "-".join(ring),
+                    deviation,
+                    RING_PLANARITY_TOLERANCE,
+                ),
+                value=deviation,
+                expected=0.0,
+            )
 
 
 def _check_cap_residue(
@@ -796,11 +1819,35 @@ def _check_peptide_bond(
 
 
 def _library_spec_for_pdb_name(name: str, catalog=None):
+    """Return the catalog-resolved spec for a non-standard PDB residue name.
+
+    Genuine unknown names return ``None`` and are reported as unsupported
+    residues by the caller.  Missing or corrupt built-in library data (and
+    corrupt cached CCD components) must not be masked as unknown/unsupported:
+    ``FileNotFoundError`` and ``ValueError`` from catalog resolution
+    propagate unchanged with their data-path context.  Standard/cap names are
+    handled before this lookup, and self-contained custom definitions resolve
+    without reading the built-in library, so they remain unaffected when the
+    optional data file is absent.
+    """
     effective_catalog = residue_library if catalog is None else catalog
     try:
         return effective_catalog.spec_for_pdb_name(name)
-    except FileNotFoundError:
-        return None
+    except ValueError as error:
+        if effective_catalog is residue_library:
+            try:
+                path_text = str(residue_library.DATA_PATH)
+            except Exception:
+                path_text = repr(
+                    getattr(residue_library, "DATA_PATH", "<unknown>")
+                )
+            if path_text not in str(error):
+                raise ValueError(
+                    "Could not read residue library data from {}: {}".format(
+                        path_text, error
+                    )
+                ) from error
+        raise
 
 
 def _resolve_expected_sequence(
@@ -1043,11 +2090,21 @@ def validate_structure(
     """Check a built peptide for geometry and stereochemistry problems.
 
     The structure is inspected but never modified. Non-finite atom
-    coordinates, bond lengths, bond angles, peptide-bond planarity, cap/OXT
-    placement, CA chirality, simple heavy-atom clashes, and side-chain bond
-    lengths/angles of spec residues (novel library, custom and CCD) are
-    reported as warnings or errors. A clean report is not evidence of
-    energetic or conformational stability.
+    coordinates, missing standard/spec side-chain atoms, bond lengths, bond
+    angles (including sibling bond angles at every multi-neighbour heavy
+    atom), peptide-bond planarity, OXT geometry, cap/OXT placement, CA
+    chirality, heavy-atom clashes (between non-adjacent residues and
+    intra-residue nonbonded pairs), and side-chain bond lengths/angles of
+    standard residues (against the standard L parent build trees) and spec
+    residues (novel library, custom and CCD) are reported as warnings or
+    errors. Tree-omitted ring-closure bonds, parent/CCD ring geometry and
+    aromatic ring planarity of standard and spec residues whose parent is F,
+    Y, H, W or P are also checked when the required ring atoms are present
+    (proline is checked for ring closure only because its saturated ring is
+    puckered). If the built-in residue library data file is missing or
+    unreadable, standard side-chain checks are skipped gracefully without
+    raising.
+    A clean report is not evidence of energetic or conformational stability.
 
     Parameters
     ----------
@@ -1073,23 +2130,33 @@ def validate_structure(
     chain_id : str, optional
         Chain id to validate (default ``"A"``).
     bond_tolerance : float, optional
-        Maximum absolute deviation of a backbone or spec side-chain bond
-        length from the reference value, in Angstrom (default 0.05).
+        Maximum absolute deviation of a backbone, standard side-chain, spec
+        side-chain, ring-closure or C-OXT bond length from the reference
+        value, in Angstrom (default 0.05). Must be a finite real number >= 0
+        (booleans are rejected).
     angle_tolerance : float, optional
-        Maximum absolute deviation of a backbone or spec side-chain bond
-        angle from the reference value, in degrees (default 5.0).
+        Maximum absolute deviation of a backbone, standard side-chain, spec
+        side-chain, sibling bond or CA-C-OXT angle from the reference value,
+        in degrees (default 5.0). Must be a finite real number >= 0 (booleans
+        are rejected).
     omega_tolerance : float, optional
         Maximum deviation of the peptide-bond dihedral from planarity, in
         degrees (default 30.0). Both 0 (cis) and 180 (trans) are accepted, so
-        proline cis bonds are not flagged.
+        proline cis bonds are not flagged. Must be a finite real number >= 0
+        (booleans are rejected).
     check_clashes : bool, optional
         Whether to check heavy-atom clashes between non-adjacent residues
-        (default True).
+        and intra-residue nonbonded heavy-atom pairs (default True). Must be
+        a bool.
     clash_cutoff : float, optional
-        Distance below which two heavy atoms from non-adjacent residues in
-        chain order are reported as a clash, in Angstrom (default 1.8).
-        Adjacent residue pairs (index difference 1 in the polymeric chain)
-        are skipped regardless of residue numbering.
+        Distance below which two nonbonded heavy atoms are reported as a
+        clash, in Angstrom (default 1.8). Inter-residue checks compare
+        non-adjacent residues in chain order (adjacent residue pairs with
+        index difference 1 are skipped regardless of residue numbering);
+        intra-residue checks compare nonbonded heavy-atom pairs within each
+        residue (directly bonded pairs from the reference bond graph are
+        excluded, hydrogens are ignored). Must be a finite real number > 0
+        (booleans are rejected).
     catalog : ResidueCatalog, optional
         Optional residue catalog supplying custom ``"custom:<ID>"`` residue
         keys, custom PDB names and resolved CCD keys/PDB names in addition to
@@ -1106,7 +2173,16 @@ def validate_structure(
     ------
     ValueError
         If the requested model or chain does not exist, or if ``sequence``
-        is not a string, list/tuple, or ``None``.
+        is not a string, list/tuple, or ``None``, or if a tolerance/cutoff/
+        boolean parameter is invalid, or if built-in residue library data
+        needed to resolve a library/CCD residue is corrupt/invalid (the
+        message includes the data path).
+    FileNotFoundError
+        If a non-standard residue requires the built-in residue library to
+        resolve its PDB name and the data file (``residue_library.DATA_PATH``)
+        does not exist; the message includes the attempted path.  Standard
+        residues and caps still validate in that case (optional standard
+        side-chain checks are skipped gracefully).
     PeptideValidationError
         If ``strict`` is True and the report contains at least one error.
     """
@@ -1117,6 +2193,22 @@ def validate_structure(
             "sequence must be a string or a list/tuple of residue keys, or "
             "None"
         )
+    bond_tolerance = _validate_real_parameter(
+        "bond_tolerance", bond_tolerance, allow_zero=True
+    )
+    angle_tolerance = _validate_real_parameter(
+        "angle_tolerance", angle_tolerance, allow_zero=True
+    )
+    omega_tolerance = _validate_real_parameter(
+        "omega_tolerance", omega_tolerance, allow_zero=True
+    )
+    clash_cutoff = _validate_real_parameter(
+        "clash_cutoff", clash_cutoff, allow_zero=False
+    )
+    check_clashes = _validate_bool_parameter(
+        "check_clashes", check_clashes
+    )
+    strict = _validate_bool_parameter("strict", strict)
     effective_catalog = residue_library if catalog is None else catalog
     expected_items = None
     if isinstance(sequence, (list, tuple)):
@@ -1144,11 +2236,22 @@ def validate_structure(
         Tuple[int, Residue, Optional[str], Optional[object]]
     ] = []
     polymeric: List[Residue] = []
+    intra_clash_cutoff = clash_cutoff if check_clashes else None
     for position, residue in enumerate(residues):
         name = residue.get_resname().strip()
         if name in THREE_TO_ONE:
-            _check_standard_residue(report, residue, position, len(residues))
             one_letter = THREE_TO_ONE[name]
+            _check_standard_residue(
+                report,
+                residue,
+                position,
+                len(residues),
+                one_letter,
+                bond_tolerance,
+                angle_tolerance,
+                non_finite_residues,
+                intra_clash_cutoff,
+            )
             backbone_records.append((position, residue, one_letter))
             recognized.append((position, residue, one_letter, None))
             polymeric.append(residue)
@@ -1176,6 +2279,7 @@ def validate_structure(
                     bond_tolerance,
                     angle_tolerance,
                     non_finite_residues,
+                    intra_clash_cutoff,
                 )
                 backbone_records.append((position, residue, spec.parent))
                 recognized.append((position, residue, None, spec))
@@ -1213,3 +2317,492 @@ def validate_structure(
     if strict:
         report.raise_if_invalid()
     return report
+
+
+def _structure_model_ids(structure: Structure) -> List[int]:
+    """Return the model ids present in ``structure`` in structure order."""
+    try:
+        models = list(structure.get_models())
+    except AttributeError:
+        models = list(structure)
+    return [model.id for model in models]
+
+
+def _get_model(structure: Structure, model_id: int):
+    """Return ``structure[model_id]`` with a clear error listing model ids."""
+    try:
+        return structure[model_id]
+    except (KeyError, TypeError) as error:
+        raise ValueError(
+            "Model {} not found in the structure (available models: "
+            "{})".format(model_id, _structure_model_ids(structure))
+        ) from error
+
+
+def validate_structure_models(
+    structure: Structure,
+    sequence: Optional[Union[str, Sequence[str]]] = None,
+    *,
+    model_ids: Optional[Sequence[int]] = None,
+    chain_id: str = "A",
+    bond_tolerance: float = 0.05,
+    angle_tolerance: float = 5.0,
+    omega_tolerance: float = 30.0,
+    check_clashes: bool = True,
+    clash_cutoff: float = 1.8,
+    catalog=None,
+) -> Dict[int, ValidationReport]:
+    """Validate one chain across several models of a multi-model structure.
+
+    Each requested model is checked with :func:`validate_structure` using the
+    same chain id, sequence and tolerances, and the per-model reports are
+    returned in an insertion-ordered dictionary keyed by model id. This is a
+    backend helper for callers (such as the CLI) that need to validate every
+    model of an NMR ensemble or other multi-model structure; it does not
+    change :func:`validate_structure` itself.
+
+    Parameters
+    ----------
+    structure : Bio.PDB.Structure.Structure
+        Multi-model structure to validate.
+    sequence : str or list/tuple of str, optional
+        Shared uncapped sequence for every model, with the same semantics as
+        :func:`validate_structure`. ``None`` disables sequence/chirality
+        checks.
+    model_ids : sequence of int, optional
+        Model ids to validate. ``None`` (default) validates every model
+        present in the structure, in structure model order. Provided ids are
+        validated in the given order; duplicates are validated once in their
+        first position. An empty sequence returns an empty dictionary.
+    chain_id : str, optional
+        Chain id to validate in every model (default ``"A"``).
+    bond_tolerance, angle_tolerance, omega_tolerance, check_clashes,
+    clash_cutoff, catalog
+        Forwarded unchanged to :func:`validate_structure`.
+
+    Returns
+    -------
+    Dict[int, ValidationReport]
+        Ordered mapping ``model_id -> ValidationReport``.
+
+    Raises
+    ------
+    ValueError
+        If ``sequence`` is invalid, ``model_ids`` is not a sequence of
+        integer model ids, or a requested model id is not present in
+        ``structure`` (the message lists the available model ids). Chain
+        missing errors from :func:`validate_structure` propagate as
+        ``ValueError``. Invalid tolerance/cutoff/boolean parameters are also
+        rejected with ``ValueError`` naming the parameter.
+
+    Examples
+    --------
+    >>> from PeptideConstructor.api import build_multi_chain
+    >>> ensemble = build_multi_chain(
+    ...     [{"chain_id": "A", "sequence": "ACDE"}], models=2
+    ... )
+    >>> reports = validate_structure_models(ensemble, sequence="ACDE")
+    >>> sorted(reports)
+    [0, 1]
+    >>> all(report.ok for report in reports.values())
+    True
+    """
+    if sequence is not None and not isinstance(
+        sequence, (str, list, tuple)
+    ):
+        raise ValueError(
+            "sequence must be a string or a list/tuple of residue keys, or "
+            "None"
+        )
+    bond_tolerance = _validate_real_parameter(
+        "bond_tolerance", bond_tolerance, allow_zero=True
+    )
+    angle_tolerance = _validate_real_parameter(
+        "angle_tolerance", angle_tolerance, allow_zero=True
+    )
+    omega_tolerance = _validate_real_parameter(
+        "omega_tolerance", omega_tolerance, allow_zero=True
+    )
+    clash_cutoff = _validate_real_parameter(
+        "clash_cutoff", clash_cutoff, allow_zero=False
+    )
+    check_clashes = _validate_bool_parameter(
+        "check_clashes", check_clashes
+    )
+    available_models = _structure_model_ids(structure)
+    if model_ids is None:
+        requested = list(available_models)
+    else:
+        if isinstance(model_ids, (str, bytes)):
+            raise ValueError(
+                "model_ids must be a sequence of integer model ids, or None"
+            )
+        try:
+            raw_model_ids = list(model_ids)
+        except TypeError as error:
+            raise ValueError(
+                "model_ids must be a sequence of integer model ids, or None"
+            ) from error
+        requested = []
+        seen = set()
+        for model_id in raw_model_ids:
+            if not isinstance(model_id, int) or isinstance(model_id, bool):
+                raise ValueError(
+                    "Invalid model id {!r}: expected an integer model "
+                    "id".format(model_id)
+                )
+            if model_id in seen:
+                continue
+            seen.add(model_id)
+            requested.append(model_id)
+    for model_id in requested:
+        if model_id not in available_models:
+            raise ValueError(
+                "Model {} not found in the structure (available models: "
+                "{})".format(model_id, available_models)
+            )
+    reports: Dict[int, ValidationReport] = {}
+    for model_id in requested:
+        reports[model_id] = validate_structure(
+            structure,
+            sequence=sequence,
+            model_id=model_id,
+            chain_id=chain_id,
+            bond_tolerance=bond_tolerance,
+            angle_tolerance=angle_tolerance,
+            omega_tolerance=omega_tolerance,
+            check_clashes=check_clashes,
+            clash_cutoff=clash_cutoff,
+            catalog=catalog,
+        )
+    return reports
+
+
+def validate_structure_chains(
+    structure: Structure,
+    sequences: Optional[
+        Mapping[str, Optional[Union[str, Sequence[str]]]]
+    ] = None,
+    *,
+    model_id: int = 0,
+    chain_ids: Optional[Sequence[str]] = None,
+    bond_tolerance: float = 0.05,
+    angle_tolerance: float = 5.0,
+    omega_tolerance: float = 30.0,
+    check_clashes: bool = True,
+    clash_cutoff: float = 1.8,
+    catalog=None,
+) -> Dict[str, ValidationReport]:
+    """Validate each chain of one model with an optional per-chain sequence.
+
+    This is a convenience wrapper around :func:`validate_structure` for
+    multi-chain models: each selected chain is validated independently with
+    its own expected sequence and the resulting reports are returned in an
+    insertion-ordered dictionary keyed by chain id. Inter-chain clashes are
+    not checked here; use :func:`check_interchain_clashes` on the same
+    structure/model when cross-chain overlap should be reported.
+
+    Parameters
+    ----------
+    structure : Bio.PDB.Structure.Structure
+        Structure to validate.
+    sequences : mapping of str to str/list/tuple/None, optional
+        Per-chain expected sequences, with the same semantics as the
+        ``sequence`` argument of :func:`validate_structure`. Chains absent
+        from the mapping are validated without sequence/chirality checks.
+        Mapping keys must name existing chains of the selected model.
+    model_id : int, optional
+        Model id to validate (default 0).
+    chain_ids : sequence of str, optional
+        Chain ids to validate. ``None`` (default) validates every chain in
+        the model, in model order. Provided ids are validated in the given
+        order; duplicate ids are ignored. Empty sequence ids / missing chains
+        raise ``ValueError``.
+    bond_tolerance, angle_tolerance, omega_tolerance, check_clashes,
+    clash_cutoff, catalog
+        Forwarded unchanged to :func:`validate_structure`.
+
+    Returns
+    -------
+    Dict[str, ValidationReport]
+        Ordered mapping ``chain_id -> ValidationReport``.
+
+    Raises
+    ------
+    ValueError
+        If the model or a requested chain is missing, ``chain_ids`` or
+        ``sequences`` has an invalid type, ``sequences`` names a chain not
+        present in the model, or a per-chain sequence is invalid (the
+        corresponding :func:`validate_structure` error propagates), or if a
+        tolerance/cutoff/boolean parameter is invalid.
+
+    Examples
+    --------
+    >>> from PeptideConstructor.api import build_multi_chain
+    >>> structure = build_multi_chain(
+    ...     [
+    ...         {"chain_id": "A", "sequence": "AG"},
+    ...         {
+    ...             "chain_id": "B",
+    ...             "sequence": ["A", "S:phosphorylation", "K"],
+    ...         },
+    ...     ]
+    ... )
+    >>> reports = validate_structure_chains(
+    ...     structure,
+    ...     {"A": "AG", "B": ["A", "S:phosphorylation", "K"]},
+    ... )
+    >>> sorted(reports)
+    ['A', 'B']
+    >>> all(report.ok for report in reports.values())
+    True
+    """
+    bond_tolerance = _validate_real_parameter(
+        "bond_tolerance", bond_tolerance, allow_zero=True
+    )
+    angle_tolerance = _validate_real_parameter(
+        "angle_tolerance", angle_tolerance, allow_zero=True
+    )
+    omega_tolerance = _validate_real_parameter(
+        "omega_tolerance", omega_tolerance, allow_zero=True
+    )
+    clash_cutoff = _validate_real_parameter(
+        "clash_cutoff", clash_cutoff, allow_zero=False
+    )
+    check_clashes = _validate_bool_parameter(
+        "check_clashes", check_clashes
+    )
+    model = _get_model(structure, model_id)
+    available_chains = [chain.id for chain in model.get_chains()]
+    if chain_ids is None:
+        selected = list(available_chains)
+    else:
+        if isinstance(chain_ids, (str, bytes)):
+            raise ValueError(
+                "chain_ids must be a sequence of chain id strings, or None"
+            )
+        try:
+            raw_chain_ids = list(chain_ids)
+        except TypeError as error:
+            raise ValueError(
+                "chain_ids must be a sequence of chain id strings, or None"
+            ) from error
+        selected = []
+        seen = set()
+        for chain_id in raw_chain_ids:
+            if not isinstance(chain_id, str) or not chain_id:
+                raise ValueError(
+                    "Invalid chain id {!r}: expected a non-empty "
+                    "string".format(chain_id)
+                )
+            if chain_id not in available_chains:
+                raise ValueError(
+                    "Chain {!r} not found in model {} (available chains: "
+                    "{})".format(
+                        chain_id, model_id, available_chains
+                    )
+                )
+            if chain_id in seen:
+                continue
+            seen.add(chain_id)
+            selected.append(chain_id)
+
+    if sequences is None:
+        sequence_map: Dict[str, Optional[Union[str, Sequence[str]]]] = {}
+    else:
+        if not isinstance(sequences, Mapping):
+            raise ValueError(
+                "sequences must be a mapping of chain ids to sequences, or "
+                "None"
+            )
+        sequence_map = {}
+        for chain_id, sequence in sequences.items():
+            if not isinstance(chain_id, str) or not chain_id:
+                raise ValueError(
+                    "Invalid chain id {!r} in sequences: expected a "
+                    "non-empty string".format(chain_id)
+                )
+            if chain_id not in available_chains:
+                raise ValueError(
+                    "Chain {!r} in sequences not found in model {} "
+                    "(available chains: {})".format(
+                        chain_id, model_id, available_chains
+                    )
+                )
+            sequence_map[chain_id] = sequence
+
+    reports: Dict[str, ValidationReport] = {}
+    for chain_id in selected:
+        reports[chain_id] = validate_structure(
+            structure,
+            sequence=sequence_map.get(chain_id),
+            model_id=model_id,
+            chain_id=chain_id,
+            bond_tolerance=bond_tolerance,
+            angle_tolerance=angle_tolerance,
+            omega_tolerance=omega_tolerance,
+            check_clashes=check_clashes,
+            clash_cutoff=clash_cutoff,
+            catalog=catalog,
+        )
+    return reports
+
+
+def check_interchain_clashes(
+    structure: Structure,
+    *,
+    model_id: int = 0,
+    chain_ids: Optional[Sequence[str]] = None,
+    clash_cutoff: float = 1.8,
+    report: Optional[ValidationReport] = None,
+) -> ValidationReport:
+    """Check heavy-atom clashes between atoms of distinct chains.
+
+    All heavy atoms of the selected chains in one model are compared pairwise
+    across different chains. Hydrogen atoms (element ``H``) are excluded, as
+    are atom pairs where either coordinate is non-finite (those are reported
+    separately by :func:`validate_structure`). Unlike the intra-chain clash
+    check in :func:`validate_structure`, no covalent cross-chain bonds are
+    assumed, so every inter-chain atom pair is a candidate; a pair is reported
+    as a warning with code ``"clash"`` when its distance is strictly below
+    ``clash_cutoff``. Each warning message names both chain ids, atom names,
+    residue sequence ids and the distance, and stores the measured distance
+    and cutoff in ``value``/``expected``.
+
+    Parameters
+    ----------
+    structure : Bio.PDB.Structure.Structure
+        Structure containing the chains to check.
+    model_id : int, optional
+        Model containing the chains (default 0).
+    chain_ids : sequence of str, optional
+        Chain ids to compare. ``None`` (default) selects every chain in the
+        model in model order. Duplicate ids are ignored; ids not present in
+        the model raise ``ValueError``.
+    clash_cutoff : float, optional
+        Distance threshold in Angstrom; pairs strictly below it are reported
+        (default 1.8).
+    report : ValidationReport, optional
+        Existing report to append warnings to. When omitted a new report is
+        created. The returned report is the same object when supplied.
+
+    Returns
+    -------
+    ValidationReport
+        Report containing the inter-chain ``clash`` warnings.
+
+    Raises
+    ------
+    ValueError
+        If the model or a requested chain does not exist or ``chain_ids`` is
+        not a sequence of non-empty chain id strings, or if ``clash_cutoff``
+        is not a finite positive real number.
+    TypeError
+        If ``report`` is supplied but is not a :class:`ValidationReport`.
+
+    Examples
+    --------
+    >>> from PeptideConstructor.api import build_multi_chain
+    >>> complex_structure = build_multi_chain(
+    ...     [
+    ...         {"chain_id": "A", "sequence": "AG"},
+    ...         {"chain_id": "B", "sequence": "AG"},
+    ...     ],
+    ...     layout="origin",
+    ... )
+    >>> report = check_interchain_clashes(
+    ...     complex_structure, chain_ids=["A", "B"]
+    ... )
+    >>> clashes = [issue for issue in report.warnings
+    ...            if issue.code == "clash"]
+    >>> len(clashes) > 0
+    True
+    """
+    if report is not None and not isinstance(report, ValidationReport):
+        raise TypeError(
+            "report must be a ValidationReport or None, got {}".format(
+                type(report).__name__
+            )
+        )
+    clash_cutoff = _validate_real_parameter(
+        "clash_cutoff", clash_cutoff, allow_zero=False
+    )
+    effective_report = report if report is not None else ValidationReport()
+    model = _get_model(structure, model_id)
+    available_chains = [chain.id for chain in model.get_chains()]
+    if chain_ids is None:
+        selected = list(available_chains)
+    else:
+        if isinstance(chain_ids, (str, bytes)):
+            raise ValueError(
+                "chain_ids must be a sequence of chain id strings, or None"
+            )
+        try:
+            raw_chain_ids = list(chain_ids)
+        except TypeError as error:
+            raise ValueError(
+                "chain_ids must be a sequence of chain id strings, or None"
+            ) from error
+        selected = []
+        seen = set()
+        for chain_id in raw_chain_ids:
+            if not isinstance(chain_id, str) or not chain_id:
+                raise ValueError(
+                    "Invalid chain id {!r}: expected a non-empty "
+                    "string".format(chain_id)
+                )
+            if chain_id not in available_chains:
+                raise ValueError(
+                    "Chain {!r} not found in model {} (available chains: "
+                    "{})".format(
+                        chain_id, model_id, available_chains
+                    )
+                )
+            if chain_id in seen:
+                continue
+            seen.add(chain_id)
+            selected.append(chain_id)
+
+    chain_atoms = []
+    for chain_id in selected:
+        atoms = []
+        for residue in model[chain_id].get_residues():
+            for atom in residue.get_atoms():
+                if (
+                    (getattr(atom, "element", "") or "").strip().upper()
+                    == "H"
+                ):
+                    continue
+                if not _atom_has_finite_coordinates(atom):
+                    continue
+                atoms.append((residue, atom))
+        chain_atoms.append((chain_id, atoms))
+
+    for first_index in range(len(chain_atoms)):
+        chain_a_id, atoms_a = chain_atoms[first_index]
+        for second_index in range(first_index + 1, len(chain_atoms)):
+            chain_b_id, atoms_b = chain_atoms[second_index]
+            for residue_a, atom_a in atoms_a:
+                for residue_b, atom_b in atoms_b:
+                    distance = _distance(atom_a, atom_b)
+                    if distance < clash_cutoff:
+                        _add_issue(
+                            effective_report,
+                            "warning",
+                            "clash",
+                            residue_a.id[1],
+                            "Atom {} of chain {} residue {} clashes with "
+                            "atom {} of chain {} residue {} at {:.3f} "
+                            "A".format(
+                                atom_a.get_name(),
+                                chain_a_id,
+                                residue_a.id[1],
+                                atom_b.get_name(),
+                                chain_b_id,
+                                residue_b.id[1],
+                                distance,
+                            ),
+                            value=distance,
+                            expected=clash_cutoff,
+                        )
+    return effective_report

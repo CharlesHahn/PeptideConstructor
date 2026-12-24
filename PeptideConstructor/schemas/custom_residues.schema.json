@@ -1,0 +1,715 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/CharlesHahn/PeptideConstructor/blob/main/PeptideConstructor/schemas/custom_residues.schema.json",
+  "title": "PeptideConstructor custom residue file",
+  "description": "Schema_version 1 custom modified-residue document accepted by PeptideConstructor.residue_catalog.ResidueCatalog.from_files / load_custom_residues. The schema enforces the structural shape, required/optional fields, field patterns, numeric ranges, null-only equivalent_to, JSON-object provenance, the parent/chirality correspondence, the recognized heavy-element symbol enum (all 117 non-hydrogen elements in any letter case; hydrogen isotopes H/D/T rejected), reserved pdb_name exclusions (the 20 standard PDB residue names, the ACE/NME caps, and the shipped built-in novel product PDB names), and four-distinct-atom rotamer_dihedrals. All strict ID/token/name patterns carry a newline/CR/U+2028/U+2029 guard (the `not` pattern) so trailing newlines are rejected consistently with the fullmatch-based loader; bounded-width fields also carry `maxLength` (`pdb_name` 3, `parent` 1, atom/ref/rotamer-dihedral atom names 4, with the chirality-conditional `parent` patterns also maxLength 1), while the unbounded strict patterns (`custom_id`/`key`, residue-ID mapping keys, `method`, `site`) have the guard only with no `maxLength` (the loader patterns impose no length cap), and `chirality` is an exact `L`/`D` enum. Semantic rules that JSON Schema cannot express remain enforced by the loader: strict JSON parsing (no duplicate keys and no NaN/Infinity, and actual JSON integer tokens rather than 1.0 for schema_version), residue-ID normalization and uniqueness (including custom: prefix normalization and colliding files), pdb_name collisions with other custom residues, unique atom names, refs referring to distinct already-placed backbone/earlier atoms (complete-tree vs parent delta modes), atom placement-tree cycles, rotamer_dihedrals ring/ancestor/reference rules, provenance JSON-safety and finite numbers, and key field matching the normalized residue ID.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version"],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "residues": {
+      "$ref": "#/$defs/residue_mapping"
+    },
+    "products": {
+      "$ref": "#/$defs/residue_mapping"
+    }
+  },
+  "oneOf": [
+    {
+      "required": ["residues"],
+      "not": {
+        "required": ["products"]
+      }
+    },
+    {
+      "required": ["products"],
+      "not": {
+        "required": ["residues"]
+      }
+    }
+  ],
+  "$defs": {
+    "custom_id": {
+      "type": "string",
+      "pattern": "^(?:custom:)?[A-Za-z0-9_-]+$",
+      "not": {
+        "pattern": "[\\n\\r\\u2028\\u2029]"
+      }
+    },
+    "residue_mapping": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^(?:custom:)?[A-Za-z0-9_-]+$",
+        "not": {
+          "pattern": "[\\n\\r\\u2028\\u2029]"
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/custom_residue_entry"
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "description": "JSON object. The loader additionally requires string keys and recursively finite JSON-safe values (nested objects, arrays, strings, finite numbers, booleans and null)."
+    },
+    "atom": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "element", "refs", "length", "angle", "dihedral"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]{0,3}$",
+          "maxLength": 4,
+          "not": {
+            "anyOf": [
+              {
+                "enum": ["N", "CA", "C", "O", "OXT"]
+              },
+              {
+                "pattern": "[\\n\\r\\u2028\\u2029]"
+              }
+            ]
+          }
+        },
+        "element": {
+          "type": "string",
+          "description": "Heavy-atom chemical element symbol: the 117 non-hydrogen elements in any 1-2 ASCII letter case (canonicalized to uppercase by the loader; hydrogen isotopes H/D/T are rejected).",
+          "enum": [
+            "AC",
+            "Ac",
+            "aC",
+            "ac",
+            "AG",
+            "Ag",
+            "aG",
+            "ag",
+            "AL",
+            "Al",
+            "aL",
+            "al",
+            "AM",
+            "Am",
+            "aM",
+            "am",
+            "AR",
+            "Ar",
+            "aR",
+            "ar",
+            "AS",
+            "As",
+            "aS",
+            "as",
+            "AT",
+            "At",
+            "aT",
+            "at",
+            "AU",
+            "Au",
+            "aU",
+            "au",
+            "B",
+            "b",
+            "BA",
+            "Ba",
+            "bA",
+            "ba",
+            "BE",
+            "Be",
+            "bE",
+            "be",
+            "BH",
+            "Bh",
+            "bH",
+            "bh",
+            "BI",
+            "Bi",
+            "bI",
+            "bi",
+            "BK",
+            "Bk",
+            "bK",
+            "bk",
+            "BR",
+            "Br",
+            "bR",
+            "br",
+            "C",
+            "c",
+            "CA",
+            "Ca",
+            "cA",
+            "ca",
+            "CD",
+            "Cd",
+            "cD",
+            "cd",
+            "CE",
+            "Ce",
+            "cE",
+            "ce",
+            "CF",
+            "Cf",
+            "cF",
+            "cf",
+            "CL",
+            "Cl",
+            "cL",
+            "cl",
+            "CM",
+            "Cm",
+            "cM",
+            "cm",
+            "CN",
+            "Cn",
+            "cN",
+            "cn",
+            "CO",
+            "Co",
+            "cO",
+            "co",
+            "CR",
+            "Cr",
+            "cR",
+            "cr",
+            "CS",
+            "Cs",
+            "cS",
+            "cs",
+            "CU",
+            "Cu",
+            "cU",
+            "cu",
+            "DB",
+            "Db",
+            "dB",
+            "db",
+            "DS",
+            "Ds",
+            "dS",
+            "ds",
+            "DY",
+            "Dy",
+            "dY",
+            "dy",
+            "ER",
+            "Er",
+            "eR",
+            "er",
+            "ES",
+            "Es",
+            "eS",
+            "es",
+            "EU",
+            "Eu",
+            "eU",
+            "eu",
+            "F",
+            "f",
+            "FE",
+            "Fe",
+            "fE",
+            "fe",
+            "FL",
+            "Fl",
+            "fL",
+            "fl",
+            "FM",
+            "Fm",
+            "fM",
+            "fm",
+            "FR",
+            "Fr",
+            "fR",
+            "fr",
+            "GA",
+            "Ga",
+            "gA",
+            "ga",
+            "GD",
+            "Gd",
+            "gD",
+            "gd",
+            "GE",
+            "Ge",
+            "gE",
+            "ge",
+            "HE",
+            "He",
+            "hE",
+            "he",
+            "HF",
+            "Hf",
+            "hF",
+            "hf",
+            "HG",
+            "Hg",
+            "hG",
+            "hg",
+            "HO",
+            "Ho",
+            "hO",
+            "ho",
+            "HS",
+            "Hs",
+            "hS",
+            "hs",
+            "I",
+            "i",
+            "IN",
+            "In",
+            "iN",
+            "in",
+            "IR",
+            "Ir",
+            "iR",
+            "ir",
+            "K",
+            "k",
+            "KR",
+            "Kr",
+            "kR",
+            "kr",
+            "LA",
+            "La",
+            "lA",
+            "la",
+            "LI",
+            "Li",
+            "lI",
+            "li",
+            "LR",
+            "Lr",
+            "lR",
+            "lr",
+            "LU",
+            "Lu",
+            "lU",
+            "lu",
+            "LV",
+            "Lv",
+            "lV",
+            "lv",
+            "MC",
+            "Mc",
+            "mC",
+            "mc",
+            "MD",
+            "Md",
+            "mD",
+            "md",
+            "MG",
+            "Mg",
+            "mG",
+            "mg",
+            "MN",
+            "Mn",
+            "mN",
+            "mn",
+            "MO",
+            "Mo",
+            "mO",
+            "mo",
+            "MT",
+            "Mt",
+            "mT",
+            "mt",
+            "N",
+            "n",
+            "NA",
+            "Na",
+            "nA",
+            "na",
+            "NB",
+            "Nb",
+            "nB",
+            "nb",
+            "ND",
+            "Nd",
+            "nD",
+            "nd",
+            "NE",
+            "Ne",
+            "nE",
+            "ne",
+            "NH",
+            "Nh",
+            "nH",
+            "nh",
+            "NI",
+            "Ni",
+            "nI",
+            "ni",
+            "NO",
+            "No",
+            "nO",
+            "no",
+            "NP",
+            "Np",
+            "nP",
+            "np",
+            "O",
+            "o",
+            "OG",
+            "Og",
+            "oG",
+            "og",
+            "OS",
+            "Os",
+            "oS",
+            "os",
+            "P",
+            "p",
+            "PA",
+            "Pa",
+            "pA",
+            "pa",
+            "PB",
+            "Pb",
+            "pB",
+            "pb",
+            "PD",
+            "Pd",
+            "pD",
+            "pd",
+            "PM",
+            "Pm",
+            "pM",
+            "pm",
+            "PO",
+            "Po",
+            "pO",
+            "po",
+            "PR",
+            "Pr",
+            "pR",
+            "pr",
+            "PT",
+            "Pt",
+            "pT",
+            "pt",
+            "PU",
+            "Pu",
+            "pU",
+            "pu",
+            "RA",
+            "Ra",
+            "rA",
+            "ra",
+            "RB",
+            "Rb",
+            "rB",
+            "rb",
+            "RE",
+            "Re",
+            "rE",
+            "re",
+            "RF",
+            "Rf",
+            "rF",
+            "rf",
+            "RG",
+            "Rg",
+            "rG",
+            "rg",
+            "RH",
+            "Rh",
+            "rH",
+            "rh",
+            "RN",
+            "Rn",
+            "rN",
+            "rn",
+            "RU",
+            "Ru",
+            "rU",
+            "ru",
+            "S",
+            "s",
+            "SB",
+            "Sb",
+            "sB",
+            "sb",
+            "SC",
+            "Sc",
+            "sC",
+            "sc",
+            "SE",
+            "Se",
+            "sE",
+            "se",
+            "SG",
+            "Sg",
+            "sG",
+            "sg",
+            "SI",
+            "Si",
+            "sI",
+            "si",
+            "SM",
+            "Sm",
+            "sM",
+            "sm",
+            "SN",
+            "Sn",
+            "sN",
+            "sn",
+            "SR",
+            "Sr",
+            "sR",
+            "sr",
+            "TA",
+            "Ta",
+            "tA",
+            "ta",
+            "TB",
+            "Tb",
+            "tB",
+            "tb",
+            "TC",
+            "Tc",
+            "tC",
+            "tc",
+            "TE",
+            "Te",
+            "tE",
+            "te",
+            "TH",
+            "Th",
+            "tH",
+            "th",
+            "TI",
+            "Ti",
+            "tI",
+            "ti",
+            "TL",
+            "Tl",
+            "tL",
+            "tl",
+            "TM",
+            "Tm",
+            "tM",
+            "tm",
+            "TS",
+            "Ts",
+            "tS",
+            "ts",
+            "U",
+            "u",
+            "V",
+            "v",
+            "W",
+            "w",
+            "XE",
+            "Xe",
+            "xE",
+            "xe",
+            "Y",
+            "y",
+            "YB",
+            "Yb",
+            "yB",
+            "yb",
+            "ZN",
+            "Zn",
+            "zN",
+            "zn",
+            "ZR",
+            "Zr",
+            "zR",
+            "zr"
+          ]
+        },
+        "refs": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]{0,3}$",
+            "maxLength": 4,
+            "not": {
+              "pattern": "[\\n\\r\\u2028\\u2029]"
+            }
+          }
+        },
+        "length": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 3.5
+        },
+        "angle": {
+          "type": "number",
+          "minimum": 30.0,
+          "maximum": 180.0
+        },
+        "dihedral": {
+          "type": "number",
+          "minimum": -360.0,
+          "maximum": 360.0
+        }
+      }
+    },
+    "rotamer_dihedral": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9]{0,3}$",
+        "maxLength": 4,
+        "not": {
+          "pattern": "[\\n\\r\\u2028\\u2029]"
+        }
+      }
+    },
+    "custom_residue_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pdb_name", "parent", "chirality", "atoms"],
+      "properties": {
+        "pdb_name": {
+          "type": "string",
+          "pattern": "^[A-Z0-9]{3}$",
+          "maxLength": 3,
+          "not": {
+            "pattern": "[\\n\\r\\u2028\\u2029]"
+          },
+          "description": "Three-character uppercase alphanumeric PDB residue name. Reserved names are rejected: the 20 standard amino-acid PDB names, the cap names ACE/NME, and the built-in novel library product PDB names (currently Q00-Q4Z, Q50-Q5B, R00-R4Z and R50-R5B). Collisions with other custom residues remain a semantic check.",
+          "allOf": [
+            {
+              "not": {
+                "enum": [
+                  "ALA",
+                  "ARG",
+                  "ASN",
+                  "ASP",
+                  "CYS",
+                  "GLN",
+                  "GLU",
+                  "GLY",
+                  "HIS",
+                  "ILE",
+                  "LEU",
+                  "LYS",
+                  "MET",
+                  "PHE",
+                  "PRO",
+                  "SER",
+                  "THR",
+                  "TRP",
+                  "TYR",
+                  "VAL",
+                  "ACE",
+                  "NME"
+                ]
+              }
+            },
+            {
+              "not": {
+                "pattern": "^[QR](?:[0-4][0-9A-Z]|5[0-9AB])$"
+              }
+            }
+          ]
+        },
+        "parent": {
+          "type": "string",
+          "pattern": "^[ACDEFGHIKLMNPQRSTVWYacdefghiklmnpqrstvwy]$",
+          "maxLength": 1,
+          "not": {
+            "pattern": "[\\n\\r\\u2028\\u2029]"
+          }
+        },
+        "chirality": {
+          "type": "string",
+          "enum": ["L", "D"]
+        },
+        "method": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.+-]+$",
+          "not": {
+            "pattern": "[\\n\\r\\u2028\\u2029]"
+          }
+        },
+        "site": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.+-]*$",
+          "not": {
+            "pattern": "[\\n\\r\\u2028\\u2029]"
+          }
+        },
+        "atoms": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/atom"
+          }
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        },
+        "equivalent_to": {
+          "type": "null"
+        },
+        "key": {
+          "$ref": "#/$defs/custom_id"
+        },
+        "rotamer_dihedrals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/rotamer_dihedral"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["parent"],
+            "properties": {
+              "parent": {
+                "pattern": "^[A-Z]$",
+                "maxLength": 1,
+                "not": {
+                  "pattern": "[\\n\\r\\u2028\\u2029]"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "chirality": {
+                "const": "L"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": ["parent"],
+            "properties": {
+              "parent": {
+                "pattern": "^[a-z]$",
+                "maxLength": 1,
+                "not": {
+                  "pattern": "[\\n\\r\\u2028\\u2029]"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "chirality": {
+                "const": "D"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

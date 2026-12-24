@@ -301,16 +301,16 @@ def test_geometry_L():
     g = Geometry.geometry("L")
     assert isinstance(g, LeuGeo)
 
-    assert g.CA_CB_CG_CD1_diangle == 174.9
-    assert g.CA_CB_CG_CD2_diangle == 53.69
+    assert g.CA_CB_CG_CD1_diangle == 179.9853
+    assert g.CA_CB_CG_CD2_diangle == -59.9229
     assert g.CA_CB_CG_angle == 109.5
     assert g.CA_CB_length == 1.52
     assert g.CA_C_N_angle == 116.642992978143
     assert g.CA_C_O_angle == 120.4647
     assert g.CA_C_length == 1.52
     assert g.CA_N_length == 1.46
-    assert g.CB_CG_CD1_angle == 110.27
-    assert g.CB_CG_CD2_angle == 110.58
+    assert g.CB_CG_CD1_angle == 109.5
+    assert g.CB_CG_CD2_angle == 109.5008
     assert g.CB_CG_length == 1.53
     assert g.CG_CD1_length == 1.524
     assert g.CG_CD2_length == 1.525
@@ -700,9 +700,9 @@ def test_input_rotamers_thr_short_list_keeps_defaults():
 
 def test_input_rotamers_thr_full_list_sets_og1_and_cg2():
     g = Geometry.geometry("T")
-    g.inputRotamers([50.0, 70.0])
+    g.inputRotamers([50.0, -70.3])
     assert g.N_CA_CB_OG1_diangle == 50.0
-    assert g.N_CA_CB_CG2_diangle == 70.0
+    assert g.N_CA_CB_CG2_diangle == -70.3
     assert not hasattr(g, "N_CA_CB_OG2_diangle")
 
 

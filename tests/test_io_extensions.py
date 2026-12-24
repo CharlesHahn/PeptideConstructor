@@ -190,16 +190,19 @@ def test_structure_to_text_rejects_invalid_header_lines(header_lines):
         structure_to_text(build_peptide("A"), "pdb", header_lines=header_lines)
 
 
-def test_structure_to_text_mmcif_ignores_header_lines(temp_dir):
+def test_structure_to_text_mmcif_preserves_header_lines(temp_dir):
     structure = build_peptide("AG")
+    header_lines = ["USER  Sequence : 1A \n"]
     with_header = structure_to_text(
-        structure, "mmcif", header_lines=["USER  Sequence : 1A \n"]
+        structure, "mmcif", header_lines=header_lines
     )
     without_header = structure_to_text(structure, "mmcif")
-    assert with_header == without_header
-    assert "USER  Sequence" not in with_header
-    path = temp_dir / "ignored.cif"
+    assert with_header != without_header
+    assert with_header.endswith(without_header)
+    assert "#PCHEADER USER  Sequence : 1A \n" in with_header
+    path = temp_dir / "preserved.cif"
     path.write_text(with_header, encoding="utf-8")
+    assert read_pdb_header_lines(path) == header_lines
     assert residue_names(parse_structure(path)) == ["ALA", "GLY"]
 
 

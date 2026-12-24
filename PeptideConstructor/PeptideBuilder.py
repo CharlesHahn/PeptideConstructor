@@ -101,6 +101,7 @@ __all__ = [
     "make_structure",
     "make_structure_from_geos",
     "add_terminal_OXT",
+    "recompute_o_dependent_sidechain",
 ]
 
 
@@ -1364,7 +1365,7 @@ def _spec_for_residue(residue, *, catalog=None):
         return None
 
 
-def _recompute_o_dependent_sidechain(residue, spec) -> None:
+def recompute_o_dependent_sidechain(residue, spec) -> None:
     """Re-place side-chain atoms whose placement references moved backbone O.
 
     When a terminal residue is extended, its carbonyl ``O`` is repositioned to
@@ -1382,6 +1383,10 @@ def _recompute_o_dependent_sidechain(residue, spec) -> None:
     invert the CA chirality encoded by CCD-derived specs (for example
     ``CB`` with refs ``("O", "C", "CA")``). Malformed or missing entries are
     skipped so validation can report them normally.
+
+    This is a public helper shared with :mod:`PeptideConstructor.append`;
+    ``_recompute_o_dependent_sidechain`` is kept as a compatibility alias with
+    identical behavior.
     """
     atom_specs = getattr(spec, "atoms", None)
     if not atom_specs:
@@ -1439,6 +1444,9 @@ def _recompute_o_dependent_sidechain(residue, spec) -> None:
         residue[name].set_coord(coord_array)
         placed[name] = residue[name]
         dirty.add(name)
+
+
+_recompute_o_dependent_sidechain = recompute_o_dependent_sidechain
 
 
 def make_res_of_type(segID: int, N, CA, C, O, geo: Geo) -> Residue:
@@ -1813,7 +1821,7 @@ def add_residue_from_geo(
     )
     previous_spec = _spec_for_residue(resRef, catalog=catalog)
     if previous_spec is not None:
-        _recompute_o_dependent_sidechain(resRef, previous_spec)
+        recompute_o_dependent_sidechain(resRef, previous_spec)
 
     # The new residue's carbonyl O is likewise placed with a 180 degree
     # dihedral so the peptide bond stays planar. Spec side-chain atoms whose
@@ -1827,7 +1835,7 @@ def add_residue_from_geo(
     )
     new_spec = _spec_for_residue(res, catalog=catalog)
     if new_spec is not None:
-        _recompute_o_dependent_sidechain(res, new_spec)
+        recompute_o_dependent_sidechain(res, new_spec)
 
     chain.add(res)
 

@@ -117,7 +117,9 @@ def complete_spec(key, pdb_name, parent, extra_atoms=(), chirality="L"):
     )
 
 
-def assert_internal_geometry_preserved(residue, atom_spec):
+def assert_internal_geometry_preserved(
+    residue, atom_spec, *, check_dihedral=True
+):
     atoms = atoms_by_name(residue)
     assert atom_spec.name in atoms
     atom = atoms[atom_spec.name]
@@ -132,6 +134,8 @@ def assert_internal_geometry_preserved(residue, atom_spec):
         )
     )
     assert angle == pytest.approx(atom_spec.angle, abs=1e-3)
+    if not check_dihedral:
+        return
     dihedral = math.degrees(
         calc_dihedral(
             ref_a.get_vector(),
@@ -305,14 +309,14 @@ def test_append_rejects_bad_rotamers_before_mutation():
 
 NOVEL_PRODUCT_CASES = [
     ("K", "K:methylation", [70.0, -170.0, 60.0, -60.0], "C1", True),
-    ("L", "L:hydroxylation", [60.0, -170.0, 60.0], "O1", False),
+    ("L", "L:hydroxylation", [60.0, -170.0, -49.9082], "O1", True),
     ("Y", "Y:fluorination", [70.0, -170.0], "F1", True),
     ("S", "S:phosphorylation", [70.0], "P1", True),
-    ("T", "T:phosphorylation", [70.0, -170.0], "P1", True),
+    ("T", "T:phosphorylation", [70.0, -50.3], "P1", True),
     (
         "R",
         "R:methylation",
-        [70.0, -170.0, 60.0, -60.0, 120.0, -120.0],
+        [70.0, -170.0, 60.0, -60.0, 120.0, -60.0],
         "C1",
         True,
     ),
@@ -353,7 +357,14 @@ def test_novel_library_product_rotamers_match_parent_and_move_extra_atoms(
     extra_spec = next(
         atom for atom in spec.atoms if atom.name == extra_atom_name
     )
-    assert_internal_geometry_preserved(product_residue, extra_spec)
+    # L:hydroxylation O1's dihedral is referenced to C-CA-CB, so rotating the
+    # CA-CB chi1 angle changes its absolute dihedral while preserving its
+    # bond length and angle at CB.
+    assert_internal_geometry_preserved(
+        product_residue,
+        extra_spec,
+        check_dihedral=(product_key != "L:hydroxylation"),
+    )
     if extra_moves:
         assert not np.allclose(
             atoms_by_name(product_residue)[extra_atom_name].coord,
@@ -432,7 +443,7 @@ def test_apply_rotamers_on_spec_geo_updates_attributes_and_reverts():
     assert geo.CB_CG_CD_CE_diangle == 60.0
     assert geo.CG_CD_CE_NZ_diangle == -60.0
     atom_dihedrals = {atom.name: atom.dihedral for atom in geo.spec.atoms}
-    assert atom_dihedrals == {
+    expected_dihedrals = {
         "CB": 122.76,
         "CG": 70.0,
         "CD": -170.0,
@@ -440,6 +451,10 @@ def test_apply_rotamers_on_spec_geo_updates_attributes_and_reverts():
         "NZ": -60.0,
         "C1": 179.96,
     }
+    for name, expected_value in expected_dihedrals.items():
+        assert atom_dihedrals[name] == pytest.approx(
+            expected_value, abs=2e-6
+        ), name
 
     default_angles = [-64.5, -178.1, -179.6, 179.6]
     apply_rotamers(geo, default_angles)

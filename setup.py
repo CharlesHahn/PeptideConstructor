@@ -1,6 +1,6 @@
 import re
 
-from setuptools import setup
+from setuptools import find_packages, setup
 
 
 INSTALL_REQUIRES = ["Biopython", "numpy"]
@@ -32,7 +32,7 @@ setup(
     version=__version__,
     author="CharlesHahn",
     author_email="",
-    description="Create (DL-) peptide PDB files with specified secondary structures",
+    description="Create (DL-) peptide PDB/mmCIF files with specified secondary structures",
     long_description=long_description,
     long_description_content_type="text/markdown",
     url="https://github.com/CharlesHahn/PeptideConstructor",
@@ -40,11 +40,19 @@ setup(
     platforms="cross-platform",
     license="MIT",
     license_files=["LICENSE.txt"],
-    packages=["PeptideConstructor"],
-    package_data={"PeptideConstructor": ["data/*.json"]},
+    packages=find_packages(
+        include=["PeptideConstructor", "PeptideConstructor.*"]
+    ),
+    package_data={
+        "PeptideConstructor": [
+            "data/*.json",
+            "schemas/*.json",
+            "schemas/*.md",
+        ]
+    },
     include_package_data=True,
     install_requires=INSTALL_REQUIRES,
-    python_requires=">=3.7",
+    python_requires=">=3.10",
     extras_require={
         "test": TEST_REQUIRES + INSTALL_REQUIRES,
     },
@@ -56,6 +64,10 @@ setup(
         "License :: OSI Approved :: MIT License",
         "Programming Language :: Python",
         "Programming Language :: Python :: 3",
+        "Programming Language :: Python :: 3.10",
+        "Programming Language :: Python :: 3.11",
+        "Programming Language :: Python :: 3.12",
+        "Programming Language :: Python :: 3.13",
         "Topic :: Scientific/Engineering :: Bio-Informatics",
         "Topic :: Scientific/Engineering :: Chemistry",
         "Intended Audience :: Science/Research",

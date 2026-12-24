@@ -948,7 +948,10 @@ def test_d_products_mirror_l_products(catalog):
 
 @requires_catalog
 def test_rotamers_with_library_and_standard_residues(catalog):
-    values = [70.0, -170.0]
+    # Val CG1/CG2 share the CA-CB rotation axis; their targets must have
+    # equal rotation deltas from the geometry defaults (177.2, -63.3):
+    # 70.0 shifts CG2 to -170.5.
+    values = [70.0, -170.5]
     from_list = build_peptide(
         ["A", "V"], rotamers={1: values}
     )

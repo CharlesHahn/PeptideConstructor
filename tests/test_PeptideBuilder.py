@@ -396,7 +396,7 @@ def test_get_reference_residue_rejects_non_amino_acid():
 
 
 def test_public_api_exports():
-    """__all__ must expose exactly the 32 public builder functions."""
+    """__all__ must expose exactly the 33 public builder functions."""
     expected = {
         "calculateCoordinates",
         "makeGly",
@@ -430,6 +430,7 @@ def test_public_api_exports():
         "make_structure",
         "make_structure_from_geos",
         "add_terminal_OXT",
+        "recompute_o_dependent_sidechain",
     }
-    assert len(PeptideBuilder.__all__) == len(set(PeptideBuilder.__all__)) == 32
+    assert len(PeptideBuilder.__all__) == len(set(PeptideBuilder.__all__)) == 33
     assert set(PeptideBuilder.__all__) == expected

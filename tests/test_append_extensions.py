@@ -32,7 +32,7 @@ TESTS_DIR = pathlib.Path(__file__).resolve().parent
 OREF_ATOMS = (
     AtomSpec("CB", "C", ("N", "C", "CA"), 1.52, 109.5, 122.686),
     AtomSpec("X1", "C", ("CA", "C", "O"), 1.4, 110.0, 180.0),
-    AtomSpec("X2", "C", ("O", "X1", "C"), 1.5, 109.5, 120.0),
+    AtomSpec("X2", "C", ("C", "O", "X1"), 1.5, 109.5, 120.0),
 )
 
 
@@ -733,11 +733,11 @@ def test_spec_sidechain_referencing_o_validates_clean_in_residue_one_and_two(
             assert angle_degrees(
                 residue["C"], residue["O"], residue["X1"]
             ) == pytest.approx(110.0, abs=1e-6)
-            assert distance(residue["X2"], residue["C"]) == pytest.approx(
+            assert distance(residue["X2"], residue["X1"]) == pytest.approx(
                 1.5, abs=1e-6
             )
             assert angle_degrees(
-                residue["X1"], residue["C"], residue["X2"]
+                residue["O"], residue["X1"], residue["X2"]
             ) == pytest.approx(109.5, abs=1e-6)
 
 

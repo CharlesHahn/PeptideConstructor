@@ -10,6 +10,7 @@ chains (and optional multiple models) into one structure.
 """
 
 import copy
+import math
 from collections.abc import Mapping
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 
@@ -18,36 +19,86 @@ from Bio.PDB.Chain import Chain
 from Bio.PDB.Model import Model
 from Bio.PDB.Structure import Structure
 
-from . import Geometry, PeptideBuilder, residue_library
-from . import rotamers as rotamer_support
+from . import PeptideBuilder, residue_library
+from .constants import CAP_RESIDUES
+from .io import MAX_COORDINATE_MAGNITUDE
+from .modifications import (
+    NormalizedSecondaryStructure as _NormalizedSS,
+    Rotamers as _Rotamers,
+    SECONDARY_STRUCTURE_NAMES as _SECONDARY_STRUCTURES,
+    SECONDARY_STRUCTURE_PRESETS as _PRESETS,
+    SecondaryStructureEntry as _Entry,
+    Stereoisomers as _Stereoisomers,
+    apply_rotamers_to_geometry,
+    apply_secondary_structure,
+    apply_stereoisomer_variant,
+    build_residue_geometries,
+    normalize_secondary_structure,
+    resolve_geometry,
+    validate_rotamers,
+    validate_stereoisomers_mapping,
+    warn_d_preset,
+    warn_proline,
+)
 from .rotamers import (
-    _validate_rotamer_shape,
     expected_rotamer_count as expected_rotamer_count,
     is_finite_real_number as _is_finite_real_number,
     validate_rotamer_mapping,
 )
 
-_PRESETS = {
-    "a": (-60.0, -50.0),
-    "la": (60.0, 50.0),
-    "b": (-140.0, 130.0),
-    "lb": (140.0, -130.0),
-}
+__all__ = [
+    "build_multi_chain",
+    "build_peptide",
+    "expected_rotamer_count",
+    "seq2pep",
+    "validate_rotamer_mapping",
+    "validate_stereoisomers_mapping",
+]
 
-_SECONDARY_STRUCTURES = ("l", "a", "b", "la", "lb")
+# Backward-compatible private aliases: older callers and tests may still
+# import these helpers from ``api``; implementations now live in the shared
+# :mod:`PeptideConstructor.modifications` module.
+_apply_stereoisomer = apply_stereoisomer_variant
+_apply_ss = apply_secondary_structure
+_apply_rotamers = apply_rotamers_to_geometry
+_normalized_ss = normalize_secondary_structure
+_validate_rotamers = validate_rotamers
+_warn_d_preset = warn_d_preset
+_warn_proline = warn_proline
+_geometry_for_key = resolve_geometry
+
+
+def _build_geometries(
+    capped: List[str],
+    ss_entries: _NormalizedSS,
+    cap: int,
+    rotamers: _Rotamers,
+    catalog=None,
+    stereoisomers: Optional[_Stereoisomers] = None,
+) -> List[object]:
+    """Compatibility wrapper around :func:`build_residue_geometries`."""
+    offset = 1 if cap in (1, 2) else 0
+    return build_residue_geometries(
+        capped,
+        ss_entries,
+        rotamers,
+        catalog=catalog,
+        stereoisomers=stereoisomers,
+        index_offset=offset,
+        modifier_count=len(ss_entries),
+    )
+
 _MULTI_CHAIN_KEYS = (
     "chain_id",
     "sequence",
     "secondary_structure",
     "cap",
     "rotamers",
+    "stereoisomers",
+    "offset",
 )
-
-# A per-residue entry is either a preset name, "l" (keep the geometry
-# default), or an explicit (phi, psi_im1) pair.
-_Entry = Union[str, Tuple[float, float]]
-_NormalizedSS = List[Optional[_Entry]]
-_Rotamers = Dict[int, Sequence[float]]
+_MULTI_CHAIN_LAYOUTS = ("x", "origin")
+_MAX_COORDINATE_TEXT = "{:.0f}".format(MAX_COORDINATE_MAGNITUDE)
 
 
 def _capped_sequence(
@@ -63,205 +114,6 @@ def _capped_sequence(
     return capped
 
 
-def _normalize_ss_entry(entry: object, index: int) -> Optional[_Entry]:
-    if isinstance(entry, str):
-        if entry not in _SECONDARY_STRUCTURES:
-            raise ValueError(
-                "secondary_structure[{}] must be one of 'l', 'a', 'b', 'la' "
-                "or 'lb', or a (phi, psi_im1) pair".format(index)
-            )
-        return None if entry == "l" else entry
-    if isinstance(entry, (list, tuple)):
-        if len(entry) != 2 or not all(
-            _is_finite_real_number(angle) for angle in entry
-        ):
-            raise ValueError(
-                "secondary_structure[{}] must be a (phi, psi_im1) pair of "
-                "numbers; both values must be finite numbers".format(index)
-            )
-        return (float(entry[0]), float(entry[1]))
-    raise ValueError(
-        "secondary_structure[{}] must be a preset string or a "
-        "(phi, psi_im1) pair".format(index)
-    )
-
-
-def _normalized_ss(secondary_structure, length: int) -> _NormalizedSS:
-    """Resolve ``secondary_structure`` into one entry per input residue."""
-    if isinstance(secondary_structure, str):
-        if secondary_structure not in _SECONDARY_STRUCTURES:
-            raise ValueError("ss must be one of 'l', 'a', 'b', 'la' or 'lb'")
-        if secondary_structure == "l":
-            return [None] * length
-        return [secondary_structure] * length
-    if isinstance(secondary_structure, (list, tuple)):
-        if len(secondary_structure) != length:
-            raise ValueError(
-                "secondary_structure must contain one entry per input residue: "
-                "expected {}, got {}".format(length, len(secondary_structure))
-            )
-        return [
-            _normalize_ss_entry(entry, index)
-            for index, entry in enumerate(secondary_structure)
-        ]
-    raise ValueError(
-        "ss must be one of 'l', 'a', 'b', 'la' or 'lb', or a list/tuple "
-        "with one entry per residue"
-    )
-
-
-def _validate_rotamers(
-    rotamers,
-    length: int,
-    sequence=None,
-    catalog=None,
-) -> _Rotamers:
-    """Validate and normalize rotamers before building or appending.
-
-    When ``sequence`` is supplied, each mapped residue is checked for rotamer
-    support and its expected angle count using ``catalog`` (or the built-in
-    residue library when ``catalog`` is None).
-    """
-    if rotamers is None:
-        return {}
-    if sequence is None:
-        return _validate_rotamer_shape(rotamers, length)
-    return validate_rotamer_mapping(rotamers, sequence, catalog)
-
-
-def _apply_ss(geo, entry: _Entry) -> None:
-    if isinstance(entry, str):
-        phi, psi_im1 = _PRESETS[entry]
-    else:
-        phi, psi_im1 = entry
-    geo.phi = phi
-    geo.psi_im1 = psi_im1
-
-
-def _apply_rotamers(
-    geo,
-    index: int,
-    residue: str,
-    values: Sequence[float],
-    *,
-    catalog=None,
-) -> None:
-    rotamer_support.apply_rotamers(
-        geo, values, residue=residue, index=index
-    )
-
-
-def _is_d_residue_key(key: str, catalog=None) -> bool:
-    if key in ("ACE", "NME"):
-        return False
-    effective_catalog = residue_library if catalog is None else catalog
-    if effective_catalog.is_standard_key(key):
-        return key.islower()
-    try:
-        return effective_catalog.chirality_for_key(key) == "D"
-    except (FileNotFoundError, ValueError):
-        return False
-
-
-def _sequence_has_d(
-    sequence: Union[str, Sequence[str]], catalog=None
-) -> bool:
-    if isinstance(sequence, str):
-        return any(residue.islower() for residue in sequence)
-    return any(_is_d_residue_key(key, catalog) for key in sequence)
-
-
-def _warn_d_preset(
-    sequence: Union[str, Sequence[str]],
-    ss_entries: _NormalizedSS,
-    catalog=None,
-) -> None:
-    if not _sequence_has_d(sequence, catalog):
-        return
-    applied = []
-    for entry in ss_entries:
-        if isinstance(entry, str) and entry in ("a", "b") and entry not in applied:
-            applied.append(entry)
-    if not applied:
-        return
-    print(
-        "\n=== Warning : the '{}' preset applies the same right-handed backbone "
-        "dihedrals (phi/psi_im1) to every residue, including D amino acids. "
-        "D-rich peptides are usually better built with the 'la' or 'lb' presets, "
-        "or by setting phi/psi_im1 for each residue at the PeptideBuilder level. "
-        "No dihedral angles have been changed automatically. ===\n".format(
-            "/".join(applied)
-        )
-    )
-
-
-def _key_is_proline(key: str, catalog=None) -> bool:
-    effective_catalog = residue_library if catalog is None else catalog
-    if key in ("P", "p"):
-        return True
-    if effective_catalog.is_standard_key(key):
-        return False
-    try:
-        kind, value = effective_catalog.resolve_key(key)
-    except (FileNotFoundError, ValueError):
-        return False
-    if kind == "standard":
-        return value in ("P", "p")
-    return value.parent in ("P", "p")
-
-
-def _warn_proline(
-    sequence: Union[str, Sequence[str]],
-    ss_entries: _NormalizedSS,
-    catalog=None,
-) -> None:
-    for residue, entry in zip(sequence, ss_entries):
-        is_proline = (
-            residue in ("P", "p")
-            if isinstance(sequence, str)
-            else _key_is_proline(residue, catalog)
-        )
-        if is_proline and entry in ("a", "la"):
-            print(
-                "\n=== Warning : Appling Alpha Helix to Proline or D-Proline may "
-                "cause coordinates conflicts. Structure Repair or Energy "
-                "Minimization may be needed ! ===\n"
-            )
-            return
-
-
-def _geometry_for_key(key: str, catalog=None):
-    effective_catalog = residue_library if catalog is None else catalog
-    if effective_catalog.is_standard_key(key):
-        return Geometry.geometry(key)
-    return effective_catalog.geometry_for_key(key)
-
-
-def _build_geometries(
-    capped: List[str],
-    ss_entries: _NormalizedSS,
-    cap: int,
-    rotamers: _Rotamers,
-    catalog=None,
-) -> List[object]:
-    n_residues = len(ss_entries)
-    offset = 1 if cap in (1, 2) else 0
-    geos = []
-    for position, residue in enumerate(capped):
-        geo = _geometry_for_key(residue, catalog)
-        index = position - offset
-        if 0 <= index < n_residues:
-            entry = ss_entries[index]
-            if entry is not None:
-                _apply_ss(geo, entry)
-            if index in rotamers:
-                _apply_rotamers(
-                    geo, index, residue, rotamers[index], catalog=catalog
-                )
-        geos.append(geo)
-    return geos
-
-
 def _validate_sequence_keys(sequence: Sequence[str], catalog=None) -> None:
     effective_catalog = residue_library if catalog is None else catalog
     for index, key in enumerate(sequence):
@@ -272,7 +124,7 @@ def _validate_sequence_keys(sequence: Sequence[str], catalog=None) -> None:
                     index, type(key).__name__
                 )
             )
-        if key in ("ACE", "NME"):
+        if key in CAP_RESIDUES:
             raise ValueError(
                 "ACE and NME are terminal caps and cannot be sequence "
                 "residues; use the cap argument instead"
@@ -292,6 +144,7 @@ def build_peptide(
     secondary_structure: Union[str, Sequence] = "l",
     cap: int = 0,
     rotamers: Optional[Dict[int, Sequence[float]]] = None,
+    stereoisomers: Optional[Dict[int, str]] = None,
     *,
     catalog=None,
 ) -> Structure:
@@ -337,6 +190,20 @@ def build_peptide(
         ACE/NME), wrong angle counts, non-finite or non-numeric angles,
         out-of-range indices and unsupported modified geometries raise
         ``ValueError`` before any structure is built.
+    stereoisomers : dict, optional
+        Mapping from 0-based input-residue index (uncapped sequence, same
+        index convention as ``rotamers``) to an exact lowercase variant name
+        ``"default"`` or ``"alternate"``. ``"alternate"`` selects the
+        generated alternate stereoisomer of an eligible built-in library
+        product (for example ``"P:hydroxylation"``, ``"K:fluorination"``,
+        ``"M:oxidation"``, ``"M:ethylation"``); ``"default"`` and omitted
+        residues keep the default geometry. The alternate geometry is
+        materialised before secondary-structure presets and rotamers are
+        applied, so both combine with them. Standard residues, caps, aliases,
+        custom residues, CCD components and ineligible products (including
+        explicit ``"default"`` entries for them) raise ``ValueError`` naming
+        the index, residue, variant and reason before the structure is
+        built. Variant names are case-sensitive (strict lowercase).
     catalog : ResidueCatalog, optional
         Optional residue catalog supplying custom ``"custom:<ID>"`` and
         catalog-backed CCD ``"ccd:<ID>"`` residue keys (and resolved CCD PDB
@@ -373,12 +240,22 @@ def build_peptide(
     rotamer_map = _validate_rotamers(
         rotamers, len(sequence), sequence, catalog
     )
+    stereoisomer_map = validate_stereoisomers_mapping(
+        stereoisomers, sequence, catalog
+    )
 
     _warn_d_preset(sequence, ss_entries, catalog)
     _warn_proline(sequence, ss_entries, catalog)
 
     capped = _capped_sequence(sequence, cap)
-    geos = _build_geometries(capped, ss_entries, cap, rotamer_map, catalog)
+    geos = _build_geometries(
+        capped,
+        ss_entries,
+        cap,
+        rotamer_map,
+        catalog,
+        stereoisomers=stereoisomer_map,
+    )
 
     # In add_residue() a geometry's psi_im1 is the preceding residue's psi,
     # so the NME cap carries the terminal psi of the last input residue.
@@ -399,7 +276,9 @@ def seq2pep(
     sequence: Union[str, Sequence[str]],
     cap: int = 0,
     ss: Union[str, Sequence] = "l",
+    stereoisomers: Optional[Dict[int, str]] = None,
     *,
+    rotamers: Optional[Dict[int, Sequence[float]]] = None,
     catalog=None,
 ) -> Tuple[Structure, list]:
     """Convert a sequence into a peptide structure and its capped residue list.
@@ -409,10 +288,18 @@ def seq2pep(
     builder consumes them. ``sequence`` may be a one-letter string or a
     list/tuple of standard/library residue keys (custom and CCD keys with
     ``catalog``). ``catalog`` is forwarded to :func:`build_peptide` for
-    custom and CCD residue keys.
+    custom and CCD residue keys. ``stereoisomers`` (optional mapping from
+    0-based input-residue index to ``"default"``/``"alternate"``) and
+    ``rotamers`` (optional mapping from 0-based input-residue index to
+    rotamer angles; keyword-only) are forwarded to :func:`build_peptide`.
     """
     structure = build_peptide(
-        sequence, secondary_structure=ss, cap=cap, catalog=catalog
+        sequence,
+        secondary_structure=ss,
+        cap=cap,
+        rotamers=rotamers,
+        stereoisomers=stereoisomers,
+        catalog=catalog,
     )
     return structure, _capped_sequence(sequence, cap)
 
@@ -438,15 +325,73 @@ def _validate_chain_id(value, index: int) -> str:
 
 
 def _validate_spacing(spacing) -> float:
-    if not _is_finite_real_number(spacing) or float(spacing) < 0.0:
-        raise ValueError("spacing must be a finite real number >= 0")
-    return float(spacing)
+    if not _is_finite_real_number(spacing):
+        raise ValueError(
+            "spacing must be a finite real number >= 0 and <= {}, got "
+            "{!r}".format(_MAX_COORDINATE_TEXT, spacing)
+        )
+    value = float(spacing)
+    if value < 0.0 or value > MAX_COORDINATE_MAGNITUDE:
+        raise ValueError(
+            "spacing must be a finite real number >= 0 and <= {}, got "
+            "{!r}".format(_MAX_COORDINATE_TEXT, spacing)
+        )
+    return value
 
 
 def _validate_models(models) -> int:
     if isinstance(models, bool) or not isinstance(models, int) or models < 1:
         raise ValueError("models must be an integer >= 1")
     return models
+
+
+def _validate_layout(layout) -> str:
+    if not isinstance(layout, str):
+        raise ValueError(
+            "layout must be 'x' or 'origin', got {}".format(
+                type(layout).__name__
+            )
+        )
+    normalized = layout.strip().lower()
+    if normalized not in _MULTI_CHAIN_LAYOUTS:
+        raise ValueError(
+            "layout must be 'x' or 'origin', got {!r}".format(layout)
+        )
+    return normalized
+
+
+def _validate_offset(offset, index: int) -> Tuple[float, float, float]:
+    if not isinstance(offset, (list, tuple)):
+        raise ValueError(
+            "chains[{}]['offset'] must be a list or tuple of 3 finite real "
+            "numbers [dx, dy, dz], got {}".format(
+                index, type(offset).__name__
+            )
+        )
+    if len(offset) != 3:
+        raise ValueError(
+            "chains[{}]['offset'] must contain exactly 3 finite real numbers "
+            "[dx, dy, dz], got length {}".format(index, len(offset))
+        )
+    values = []
+    for axis, value in enumerate(offset):
+        if not _is_finite_real_number(value):
+            raise ValueError(
+                "chains[{}]['offset'][{}] must be a finite real number with "
+                "absolute value <= {}, got {!r}".format(
+                    index, axis, _MAX_COORDINATE_TEXT, value
+                )
+            )
+        numeric = float(value)
+        if abs(numeric) > MAX_COORDINATE_MAGNITUDE:
+            raise ValueError(
+                "chains[{}]['offset'][{}] must be a finite real number with "
+                "absolute value <= {}, got {!r}".format(
+                    index, axis, _MAX_COORDINATE_TEXT, value
+                )
+            )
+        values.append(numeric)
+    return (values[0], values[1], values[2])
 
 
 def _validate_multi_chain_entry(entry, index: int, seen_ids: set) -> dict:
@@ -496,14 +441,100 @@ def _validate_multi_chain_entry(entry, index: int, seen_ids: set) -> dict:
         "secondary_structure": entry.get("secondary_structure", "l"),
         "cap": cap,
         "rotamers": entry.get("rotamers"),
+        "stereoisomers": entry.get("stereoisomers"),
+        "offset": (
+            _validate_offset(entry["offset"], index)
+            if "offset" in entry
+            else None
+        ),
     }
 
 
-def _translate_chain_along_x(chain: Chain, shift: float) -> None:
-    shift_vector = np.array([shift, 0.0, 0.0], dtype=float)
+def _translate_chain_by_vector(chain: Chain, translation) -> None:
+    shift_vector = np.array(translation, dtype=float)
+    if not np.any(shift_vector):
+        return
     for residue in chain.get_residues():
         for atom in residue.get_atoms():
             atom.set_coord(atom.get_coord() + shift_vector)
+
+
+def _translate_chain_along_x(chain: Chain, shift: float) -> None:
+    _translate_chain_by_vector(chain, (shift, 0.0, 0.0))
+
+
+def _validate_final_coordinates(structure: Structure) -> None:
+    """Validate final atom coordinates after layout/offsets/models."""
+    limit_text = _MAX_COORDINATE_TEXT
+    for model in structure.get_models():
+        model_id = getattr(model, "id", "?")
+        for chain in model.get_chains():
+            chain_id = getattr(chain, "id", "?")
+            for residue in chain.get_residues():
+                residue_name = residue.get_resname().strip()
+                residue_id = tuple(residue.get_id())
+                for atom in residue.get_atoms():
+                    atom_name = atom.get_name().strip()
+                    raw_coord = atom.get_coord()
+                    try:
+                        coords = [
+                            float(raw_coord[axis]) for axis in range(3)
+                        ]
+                    except (
+                        IndexError,
+                        TypeError,
+                        ValueError,
+                        OverflowError,
+                    ) as error:
+                        raise ValueError(
+                            "Final coordinate bound validation failed for "
+                            "chain {!r} model {} residue {!r} (id={!r}) "
+                            "atom {!r}: invalid coordinates (safe magnitude "
+                            "limit {}); reduce spacing/offset".format(
+                                chain_id,
+                                model_id,
+                                residue_name,
+                                residue_id,
+                                atom_name,
+                                limit_text,
+                            )
+                        ) from error
+                    for axis_name, value in zip(("x", "y", "z"), coords):
+                        if not math.isfinite(value):
+                            raise ValueError(
+                                "Final coordinate bound validation failed "
+                                "for chain {!r} model {} residue {!r} "
+                                "(id={!r}) atom {!r}: coordinate {}={!r} is "
+                                "not finite (safe magnitude limit {}); "
+                                "reduce spacing/offset".format(
+                                    chain_id,
+                                    model_id,
+                                    residue_name,
+                                    residue_id,
+                                    atom_name,
+                                    axis_name,
+                                    value,
+                                    limit_text,
+                                )
+                            )
+                        if abs(value) > MAX_COORDINATE_MAGNITUDE:
+                            raise ValueError(
+                                "Final coordinate bound exceeded for chain "
+                                "{!r} model {} residue {!r} (id={!r}) atom "
+                                "{!r}: coordinate {}={!r} exceeds the safe "
+                                "magnitude limit {} "
+                                "(MAX_COORDINATE_MAGNITUDE); reduce "
+                                "spacing/offset".format(
+                                    chain_id,
+                                    model_id,
+                                    residue_name,
+                                    residue_id,
+                                    atom_name,
+                                    axis_name,
+                                    value,
+                                    limit_text,
+                                )
+                            )
 
 
 def build_multi_chain(
@@ -512,6 +543,7 @@ def build_multi_chain(
     catalog=None,
     spacing: float = 10.0,
     models: int = 1,
+    layout: str = "x",
 ) -> Structure:
     """Build a multi-chain (and optionally multi-model) peptide structure.
 
@@ -522,19 +554,35 @@ def build_multi_chain(
         ``chain_id`` (unique one-character non-whitespace printable ASCII
         string suitable for a PDB chain ID) and ``sequence`` (any sequence
         value accepted by :func:`build_peptide`), and may optionally contain
-        ``secondary_structure``, ``cap`` and ``rotamers``, validated and
-        applied by :func:`build_peptide` for that chain. Unknown keys,
+        ``secondary_structure``, ``cap``, ``rotamers``, ``stereoisomers`` and
+        ``offset``. The optional ``stereoisomers`` mapping uses the same
+        0-based uncapped-index and ``"default"``/``"alternate"`` variant
+        convention as :func:`build_peptide`. ``secondary_structure``,
+        ``cap``, ``rotamers`` and ``stereoisomers`` are validated and applied
+        by :func:`build_peptide` for that chain. ``offset`` is an
+        optional ``[dx, dy, dz]`` list/tuple of three finite real numbers
+        (booleans are rejected; each component must have absolute value at
+        most ``MAX_COORDINATE_MAGNITUDE`` = 1000000.0) added to every atom
+        of that chain after the selected layout placement; offset
+        translations do not affect the auto-packing positions computed for
+        later chains. Unknown keys,
         duplicate chain IDs, empty input and invalid types raise
         ``ValueError``.
     catalog : ResidueCatalog, optional
         Forwarded to :func:`build_peptide` for every chain.
     spacing : float, optional
         Finite real gap in Angstrom along +x between consecutive chains
-        (default 10.0, must be >= 0). Chain 0 keeps its built coordinates.
+        (default 10.0, must be >= 0 and <=
+        ``MAX_COORDINATE_MAGNITUDE`` = 1000000.0). Used only by the
+        ``"x"`` layout. Chain
+        0 keeps its built coordinates (before any per-chain ``offset``).
         Each subsequent chain is translated along +x only (y and z unchanged)
         so that its minimum atom x coordinate equals the previous chain's
-        maximum atom x coordinate plus ``spacing``. With ``spacing=0``
-        consecutive chain bounding boxes touch in x without a gap.
+        maximum atom x coordinate plus ``spacing`` (computed before applying
+        any per-chain ``offset``). With ``spacing=0`` consecutive chain
+        bounding boxes touch in x without a gap. The value must still be a
+        finite real number >= 0 for all layouts even though the
+        ``"origin"`` layout ignores it.
     models : int, optional
         Number of models to create (default 1, must be an integer >= 1).
         Every model contains a deep-copied set of the laid-out chains in the
@@ -542,6 +590,14 @@ def build_multi_chain(
         copies are independent between models. The Bio.PDB ``serial_num`` of
         model ``i`` is set to ``i + 1`` so multi-model mmCIF output round-trips
         through Biopython's ``MMCIFIO``/``MMCIFParser``.
+    layout : str, optional
+        Chain placement mode (default ``"x"``). ``"x"`` is the original
+        auto-packing layout described under ``spacing``. ``"origin"`` builds
+        every chain independently at its built coordinates without any auto
+        translation; chains may overlap at the origin. Per-chain ``offset``
+        values are applied after either layout mode. Matching is
+        case-insensitive and ignores surrounding whitespace; any other value
+        raises ``ValueError``.
 
     Returns
     -------
@@ -549,6 +605,20 @@ def build_multi_chain(
         Structure whose models 0..models-1 contain the built chains. Chain
         order and chain IDs follow the input order. Input mappings and
         sequences are never mutated.
+
+    Notes
+    -----
+    The individual input bounds on ``spacing`` and ``offset`` (each at most
+    ``MAX_COORDINATE_MAGNITUDE`` in magnitude) do not guarantee that the
+    resulting atom coordinates stay within that bound, because built residue
+    coordinates and multiple chain placements are added to them. After the
+    chains are laid out, offsets applied and all models constructed, every
+    atom coordinate is validated: each coordinate must be finite and have
+    absolute value at most ``MAX_COORDINATE_MAGNITUDE`` (1000000.0).
+    Violations raise a ``ValueError`` naming the chain, model, residue, atom,
+    coordinate and limit before any output is written; for example,
+    ``spacing=1000000`` with two chains or an ``offset`` near ``+-1000000``
+    can exceed the bound even though each input value is individually valid.
     """
     if not isinstance(chains, (list, tuple)):
         raise ValueError(
@@ -558,6 +628,7 @@ def build_multi_chain(
         raise ValueError("chains must contain at least one chain mapping")
     spacing_value = _validate_spacing(spacing)
     model_count = _validate_models(models)
+    layout_value = _validate_layout(layout)
 
     specs = []
     seen_ids = set()
@@ -575,6 +646,7 @@ def build_multi_chain(
                 secondary_structure=spec["secondary_structure"],
                 cap=spec["cap"],
                 rotamers=spec["rotamers"],
+                stereoisomers=spec["stereoisomers"],
                 catalog=catalog,
             )
         except ValueError as error:
@@ -595,14 +667,21 @@ def build_multi_chain(
             raise ValueError(
                 "Chain {!r} was built without atoms".format(spec["chain_id"])
             )
-        if index == 0:
-            shift = 0.0
+        if layout_value == "x":
+            if index == 0:
+                shift = 0.0
+            else:
+                shift = previous_max_x + spacing_value - min(x_coordinates)
+            x_coordinates = [value + shift for value in x_coordinates]
+            previous_max_x = max(x_coordinates)
+            translation = np.array([shift, 0.0, 0.0], dtype=float)
         else:
-            shift = previous_max_x + spacing_value - min(x_coordinates)
-        if shift != 0.0:
-            _translate_chain_along_x(chain, shift)
-        x_coordinates = [value + shift for value in x_coordinates]
-        previous_max_x = max(x_coordinates)
+            translation = np.zeros(3, dtype=float)
+        if spec["offset"] is not None:
+            translation = translation + np.array(
+                spec["offset"], dtype=float
+            )
+        _translate_chain_by_vector(chain, translation)
         laid_out_chains.append(chain)
 
     structure = Structure("X")
@@ -614,4 +693,5 @@ def build_multi_chain(
         for chain in laid_out_chains:
             model.add(copy.deepcopy(chain))
         structure.add(model)
+    _validate_final_coordinates(structure)
     return structure

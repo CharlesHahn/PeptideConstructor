@@ -57,7 +57,7 @@ def custom_document():
                     {
                         "name": "C1",
                         "element": "C",
-                        "refs": ["CA", "CB", "C"],
+                        "refs": ["N", "CA", "CB"],
                         "length": 1.46,
                         "angle": 112.0,
                         "dihedral": 180.0,
@@ -248,16 +248,32 @@ def test_library_sidechain_angle_warning_respects_tolerance():
     warnings = [
         issue for issue in report.warnings if issue.code == "bond_angle"
     ]
-    assert len(warnings) == 1
-    warning = warnings[0]
-    assert warning.residue_id == residue.id[1]
-    assert warning.message == (
-        "Angle OG-P1-O3 deviates from the reference value"
+    # Moving O3 also changes the two sibling angles at the phosphate P1
+    # centre (O1-P1-O3 and O2-P1-O3); the target AtomSpec angle is still the
+    # one reported against the declared reference value.
+    assert len(warnings) == 3
+    warning = next(
+        issue
+        for issue in warnings
+        if issue.message
+        == "Angle OG-P1-O3 deviates from the reference value"
     )
+    assert warning.residue_id == residue.id[1]
     assert warning.value == pytest.approx(atom_spec.angle + 15.0, abs=1e-4)
     assert warning.expected == pytest.approx(atom_spec.angle)
     assert type(warning.value) is float
     assert type(warning.expected) is float
+    sibling_messages = {
+        issue.message for issue in warnings if issue is not warning
+    }
+    assert sibling_messages == {
+        "Angle O1-P1-O3 deviates from the reference value",
+        "Angle O2-P1-O3 deviates from the reference value",
+    }
+    assert all(
+        issue.residue_id == residue.id[1] and issue.value is not None
+        for issue in warnings
+    )
     assert not any(
         issue.code == "bond_length" for issue in report.issues
     )
@@ -347,12 +363,29 @@ def test_custom_delta_and_full_sidechain_geometry_checks(temp_dir):
 
 
 def test_standard_and_alias_residue_sidechains_are_not_newly_checked():
+    # Standard side chains are now validated against the parent build trees
+    # with the same bond/angle checks as spec residues. Clean standard and D
+    # residues (standard PDB names) and aliases resolving to their equivalent
+    # standard residue remain clean; a shifted standard side-chain atom is
+    # reported instead of being silently ignored.
     structure = build_peptide("A")
     residue = chain_residues(structure)[0]
     coord = residue["CB"].coord.copy()
     coord[0] += 0.4
     residue["CB"].set_coord(coord)
-    assert validate_structure(structure).issues == []
+    report = validate_structure(structure)
+    assert report.ok
+    assert report.errors == []
+    assert {issue.code for issue in report.warnings} == {
+        "bond_length",
+        "bond_angle",
+    }
+    assert all(issue.residue_id == 1 for issue in report.warnings)
+
+    clean_standard = build_peptide("A")
+    assert validate_structure(clean_standard, sequence="A").issues == []
+    clean_d = build_peptide("a")
+    assert validate_structure(clean_d, sequence="a").issues == []
 
     alias = build_peptide(["A", "N:deamidation", "K"])
     report = validate_structure(
