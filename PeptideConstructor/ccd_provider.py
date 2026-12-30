@@ -2826,9 +2826,9 @@ class CCDProvider:
         if self.offline:
             raise FileNotFoundError(
                 "CCD component {!r} CIF not found in cache at {} and "
-                "offline=True forbids network access. Place {}.cif in "
-                "{} or create CCDProvider(cache_dir=..., "
-                "offline=False) to fetch {}.".format(
+                "offline mode forbids network access. Place {}.cif in "
+                "{} or enable network access (CLI: omit --ccd-offline; "
+                "API: offline=False) to fetch {}.".format(
                     normalized,
                     cache_path,
                     normalized,

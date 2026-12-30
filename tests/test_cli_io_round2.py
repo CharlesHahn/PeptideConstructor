@@ -369,6 +369,7 @@ def test_append_serialization_failure_is_atomic(workdir, capsys):
             str(pdb_out),
             "-s",
             "G",
+            "--no-validate",
         ],
         capsys,
     )
@@ -1076,7 +1077,10 @@ def test_layout_case_insensitive_consistency(workdir, capsys):
             argv + ["-o", str(out), "--manifest", str(manifest)], capsys
         )
         assert code == 0, stderr
-        assert stderr == ""
+        assert stderr == (
+            "note: --layout/--spacing have no effect for a single-chain build "
+            "(they position multiple chains relative to each other)\n"
+        )
         data = json.loads(manifest.read_text(encoding="utf-8"))
         assert data["layout"] == "origin"
 

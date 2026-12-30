@@ -11,12 +11,12 @@
 ## Still working on this:
 
 - [x] add D amino acids support
-- [x] add command-line interface support (build/append/validate/list/show, modified, custom and CCD residues, JSON spec and manifest)
+- [x] add command-line interface support (build/append/validate/list/show/help, modified, custom and CCD residues, JSON spec and manifests, `--dry-run`/`--quiet`/`--verbose`, build/append manifests and shell completion scripts)
 - [x] add support of more amino acids (built-in modified-residue library: 39 parents and 20 methods → 390 products; 38 productive parents, glycine has no side-chain product; see Modified residue library)
 - [x] add support of adding amino acids to existing protein (C- and N-terminal extension)
 - [x] add wwPDB CCD residues (`ccd:<ID>` with cache/offline, cached auto-recognition, inferred generic rotamers, metadata), rotamers for library/custom/CCD residues and CLI rotamers, PDB/mmCIF I/O (including `#PCHEADER` metadata), multi-chain/multi-model builds with layout/offsets
 - [x] add side-chain validation for standard and spec residues (bond lengths/angles, ring closures/planarity), multi-model/chain validation APIs, alternate stereoisomer variants, internal insertion (`insert_residue(s)` / `append --insert-after`) with rigid-suffix relocation, insertion/header rewriting, and optional RDKit hydrogenation/optimization
-- [x] add formal JSON Schemas (draft 2020-12) for specs, custom residue files, manifests, rotamers and stereoisomers, and document the cleaned-up package architecture and public API
+- [x] add formal JSON Schemas (draft 2020-12) for specs, custom residue files, build/append manifests, rotamers and stereoisomers, and document the cleaned-up package architecture and public API
 - [ ] add HETATM/hetero-residue policy and broader non-peptide/ligand chemistry support (see Limitations)
 - [ ] further more, add DNA/RNA support
 
@@ -53,7 +53,7 @@ Optional dependencies are not in `install_requires`:
 
 Python 3.10–3.13 are supported (`python_requires=">=3.10"`; classifiers list
 3.10–3.13). Runtime test verification in this environment ran on Python
-3.12.12; package and test sources (77 files) were AST-checked with
+3.12.12; package and test sources (82 files) were AST-checked with
 `feature_version=(3, 10)` and compile-checked in memory with Python 3.13
 (whose Bio/numpy/pytest dependencies were unavailable, so the suite did not
 run there), while Python 3.10/3.11 interpreters were unavailable.
@@ -69,12 +69,17 @@ single- or multi-model), appends, prepends or inserts residues in an existing
 chain, validates structures (single model/chain, all models, all chains with
 inter-chain clashes), and inspects the modified-residue library/CCD cache.
 Invocations without a subcommand default to `build`, so the historical
-`PCcli -s ... -o ...` usage keeps working.
+`PCcli -s ... -o ...` usage keeps working. Legacy build mode is selected only
+when the first non-global argument starts with `-`; an unknown word such as
+`buid` is reported as an unknown command (with a suggestion) instead of being
+treated as a legacy build, and `buid -h` no longer prints build help.
 
 ```
-PCcli --help            # root help (bare `PCcli` also prints it and exits 0)
-PCcli --version         # prints "PCcli 0.2.1"
-PCcli COMMAND --help    # help for a subcommand
+PCcli --help                  # root help (bare `PCcli` also prints it and exits 0)
+PCcli --version               # prints "PCcli 0.2.1" (also per subcommand/legacy)
+PCcli COMMAND --help          # help for a subcommand
+PCcli help                    # root help
+PCcli help COMMAND            # same as `PCcli COMMAND --help`
 ```
 
 | Command | Purpose |
@@ -84,31 +89,37 @@ PCcli COMMAND --help    # help for a subcommand
 | `validate` | Validate geometry, side chains, rings, chirality and clashes of a PDB or mmCIF structure (`--all-models`, `--all-chains`, inter-chain clashes) |
 | `list` | List, filter or search built-in/custom entries, optionally cached CCD entries (`--include-ccd`) |
 | `show` | Show details of one standard, library, alias, custom or `ccd:<ID>` residue key |
+| `help` | Show root help or help for one command (`PCcli help [COMMAND]`) |
 
 Quick start:
 
 ```
-PCcli -s AKSK -o standard.pdb
-PCcli -s A,S:phosphorylation,K -o modified.pdb
+PCcli build -s AKSK -o standard.pdb
+PCcli build -s A,S:phosphorylation,K -o modified.pdb
 PCcli build -s A,S:phosphorylation,K -o modified.pdb --cap 1 --ss a,b,l
-PCcli -s A,custom:MYRES,K --residue-file my_residues.json --manifest build.json -o custom.pdb
-PCcli -s A,ccd:SEP,K --ccd-cache ccd_cache --ccd-offline -o ccd.cif
+PCcli build -s A,custom:MYRES,K --residue-file my_residues.json --manifest build.json -o custom.pdb
+PCcli build -s A,ccd:SEP,K --ccd-cache ccd_cache --ccd-offline -o ccd.cif
 PCcli build -s A,S:phosphorylation,K --rotamers rotamers.json --format mmcif -o modified.cif
 PCcli build -s P:hydroxylation --stereoisomers stereoisomers.json -o alt.pdb
 PCcli build -s AK --add-hydrogens --optimize MMFF94 -o hydrogenated.pdb
+PCcli build -s AK -o out.pdb --chain-id X --validate --manifest build.json
+PCcli build -s AK -o out.pdb --dry-run --verbose
 PCcli build --spec job.json
 PCcli build --spec multi_chain.json
 PCcli list --method phosphorylation
+PCcli list --search phosphorylation --output-format json
 PCcli list --include-ccd --source ccd --ccd-cache ccd_cache --ccd-offline
 PCcli show S:phosphorylation
 PCcli show ccd:SEP --ccd-cache ccd_cache --ccd-offline
 PCcli validate modified.pdb -s A,S:phosphorylation,K
 PCcli validate modified.cif -s A,S:phosphorylation,K
 PCcli validate multi.cif --all-models --all-chains --ccd-cache ccd_cache --ccd-offline --json
+PCcli validate modified.pdb --format json --output report.json
 PCcli append -i in.pdb -o out.pdb -s S:phosphorylation,K
 PCcli append -i in.pdb -o out.pdb -s A,G --terminus N
 PCcli append -i in.pdb -o out.pdb -s G --insert-after 1 --rewrite-header
 PCcli append -i in.pdb -o out.pdb -s A --no-preserve-header
+PCcli append -i in.pdb -o out.pdb -s K --in-place --no-validate
 ```
 
 The helper files (`my_residues.json`, `rotamers.json`, `stereoisomers.json`,
@@ -118,9 +129,104 @@ The helper files (`my_residues.json`, `rotamers.json`, `stereoisomers.json`,
 directory (see CCD residues). Chemistry flags and the `chemistry` spec object
 are described under [Chemistry post-processing](#chemistry-post-processing).
 
+### Help, dispatch and global flags
+
+- **Help and version.** `PCcli` with no arguments, `PCcli --help`, `PCcli -h`,
+  `PCcli help` and `PCcli help --help` print the root help and exit 0. Every
+  subcommand has `-h/--help`, `Examples:` in its help, and `--version`
+  (`PCcli build --version`, `PCcli --version build`, `PCcli -s AK --version`,
+  `PCcli help --version` all print `PCcli 0.2.1` and exit 0). `PCcli help
+  COMMAND` (and `PCcli help COMMAND --help`) prints that command's help;
+  `PCcli help UNKNOWN` reports `PCcli: error: unknown command 'UNKNOWN'` with
+  a suggestion and exits 2. Root help documents examples, the exit-code
+  convention, `PEPTIDECONSTRUCTOR_CCD_CACHE`, the shell completion scripts and
+  legacy mode.
+- **Unknown commands and options.** An unknown subcommand reports
+  `PCcli: error: unknown command '<name>' (did you mean '<close match>'?)`
+  (or `supported commands: ...` when there is no close match) on stderr and
+  exits 2. Unknown options are reported with the subcommand usage line
+  (`usage: PCcli build ...`, `PCcli build: error: unrecognized arguments:
+  --model (did you mean '--models'?)`) and exit 2. Options are pre-scanned
+  before argparse validation, so an unknown option is reported even when
+  required arguments are missing (`PCcli append --bogus` reports
+  `unrecognized arguments: --bogus`, not a missing-argument error). Help and
+  version actions still work when an unknown option is present
+  (`PCcli append --bogus --help` exits 0). Use `--` to treat a following token
+  as a positional value (for example `PCcli show -- --bogus`).
+- **Option abbreviation is disabled on every parser** (root, legacy build and
+  all subcommands). Abbreviated spellings such as `build --model 2`, `--seq`,
+  `--no-valid` or `show A --j` are rejected as unrecognized arguments (with a
+  suggestion such as `did you mean '--models'?`), not auto-expanded. Only the
+  documented full names and aliases work: `-s/--sequence`, `-o/--output`,
+  `-i/--input`, `-cap/--cap`, `-ss/--ss/--secondary-structure`,
+  `--model/--model-index` (`append`, `validate`), `--format`, `--output-format`
+  (`list`; `--format` retained as alias), `--json`, `-q/--quiet`,
+  `-v/--verbose` and `--version`.
+- **Global flags.** `-q/--quiet` and `-v/--verbose` are accepted before or
+  after the subcommand and in legacy mode, and are mutually exclusive
+  (`PCcli build -q -v ...` exits 2 with `PCcli build: error: --quiet and
+  --verbose are mutually exclusive`; legacy reports `PCcli: error: ...`).
+  `--dry-run` is accepted by `build`, `append` and `validate` (before or after
+  the subcommand, and by legacy build) and is rejected for `list`/`show`
+  (`PCcli list: error: --dry-run is not supported for 'list'`, exit 2).
+  `--quiet` suppresses informational stdout (success banners, bare-sequence
+  notes, auto-selection notes, build's single-chain `--layout`/`--spacing`
+  note, list's missing-CCD-cache note); validation warnings/errors, composer
+  warnings and `error:` messages still go to stderr. Dry-run plans are printed
+  even with `--quiet`. `--verbose` prints
+  an effective-configuration line to stderr for `build`, `append`, `validate`
+  and `list` (`verbose: list format=...`); `show` accepts `-q/-v` without
+  extra output. `validate --json` and `validate -o FILE` output is not
+  suppressed by `--quiet`; `list`/`show` primary output is not suppressed
+  either.
+- **Case and whitespace normalization.** `--format` and `--input-format`
+  accept case-insensitive `pdb`/`mmcif` (and `--format text|json` on
+  `validate`/`show`, `--output-format/--format table|json|csv` on `list`)
+  with surrounding whitespace stripped and normalized to lowercase.
+  `--optimize` accepts `MMFF94`/`UFF` case-insensitively (normalized
+  uppercase), `--terminus {C,N}` is case-insensitive (normalized uppercase),
+  `--layout {x,origin}` is case- and whitespace-insensitive (normalized
+  lowercase), and `--cap` accepts `0`/`1`/`2`/`3` or the case-insensitive
+  names `none`/`ace_nme`/`ace`/`nme` (normalized to integer `0`..`3`).
+  `-ss` preset names (`l`, `a`, `b`, `la`, `lb`) remain case-sensitive; the
+  spec file's `format` field remains strict lowercase `pdb`/`mmcif`, and
+  `--source` choices remain lowercase `all`/`builtin`/`custom`/`ccd`.
+- **Environment.** `PEPTIDECONSTRUCTOR_CCD_CACHE` sets the default CCD CIF
+  cache directory (`<cache_dir>/<ID>.cif`); an explicit `--ccd-cache DIR` (or
+  spec `ccd_cache`) overrides it, and otherwise the platform user cache is
+  used. See [CCD residues](#ccd-residues-ccdid).
+
+### Shell completion scripts
+
+Optional completion scripts live in `scripts/`:
+
+- `scripts/PCcli_completion.bash`: bash 3.2+ completion (no bash-completion
+  package required) covering subcommands, options, option values and file/
+  directory paths. Source it in the current shell with
+  `source scripts/PCcli_completion.bash`; it registers
+  `complete -F _pccli PCcli`. For permanent installation copy it to
+  `/usr/local/etc/bash_completion.d/PCcli` or
+  `~/.local/share/bash-completion/completions/PCcli` and start a new shell.
+  For `python -m PeptideConstructor.PCcli`, register the same `_pccli`
+  function on a wrapper name of your choice (as documented in the script
+  header). The script syntax is checked with `bash -n` and completion behavior
+  (subcommands, options, file/directory completion) is exercised by tests.
+- `scripts/PCcli_completion.zsh`: zsh completion starting with
+  `#compdef PCcli`, using `_arguments`, `_files` and `_describe` for
+  subcommands, options and paths. Run `autoload -Uz compinit && compinit`
+  then `source scripts/PCcli_completion.zsh`; for permanent installation
+  source it from `~/.zshrc` after `compinit`, or copy/symlink it onto your
+  `$fpath` as `_PCcli` and rerun `compinit`. The script is present and its
+  content is covered by tests; its `zsh -n` syntax test skips when zsh is not
+  installed (zsh was not installed in this environment, so zsh runtime
+  behavior was not exercised here).
+
+Both scripts are documentation/ergonomics helpers only; they do not change
+`PCcli` behavior.
+
 ### Legacy usage
 
-The historical invocation syntax is accepted unchanged:
+The historical invocation syntax (first argument starts with `-`) is accepted:
 
 ```
 PCcli -s AaDdKSQym -o test.pdb
@@ -128,40 +234,67 @@ PCcli -s AaDdKSQym -o test.pdb
 
 which generates a `test.pdb` file in the current working directory, containing
 a peptide with the sequence `AaDdKSQym`. Uppercase letters indicate L amino
-acids and lowercase letters indicate D amino acids.
+acids and lowercase letters indicate D amino acids. Legacy mode uses the same
+`build` parser options, so the full option set below (including `--chain-id`,
+`--validate`/`--no-validate`, `--fail-on-warnings`, `--ccd-online`,
+`--dry-run`, `-q/--quiet`, `-v/--verbose`, `--version`) is available; option
+abbreviation is disabled, and unknown options report the `PCcli:` / build
+parser usage. The historical `success` banner is replaced by the unified
+summary described under [Output header and PDB writing](#output-header-and-pdb-writing),
+for example `==> Peptide 1A-2a-3D-4d-5K-6S-7Q-8y-9m has been generated and
+saved to test.pdb (chain A, models: 1, validation: 0 error(s), 0 warning(s)).`
+(the `==> May you good day !` line is no longer printed).
 
 Secondary structure and capping can also be applied through `PCcli`:
 
 ```
 PCcli -s AaDdKSQym -o test.pdb -ss a -cap 1
+PCcli -s AKSK -o out.pdb --cap ace_nme --chain-id A --dry-run
 ```
 
 **parameters** :
 
 - `-s` / `--sequence` : peptide sequence. A letters-only value is read as a
   legacy one-letter sequence (uppercase = L, lowercase = D); library, custom
-  and CCD tokens are described under Sequence syntax below.
+  and CCD tokens are described under Sequence syntax below. Bare
+  letters-only values such as `ACE`, `NME` or a cached CCD ID (for example
+  `SEP` when `SEP.cif` is cached) emit a non-fatal stderr note unless
+  `--quiet` is given.
 - `-o` / `--output` : output structure file name; PDB by default, or mmCIF when
   the suffix is `.cif`/`.mmcif` or `--format mmcif` is given
 - `-ss` / `--ss` / `--secondary-structure` : (optional) secondary structure:
-  - `l` for no secondary structure assignment (default)
-  - `a` for alpha helix
+  - `l` for keeping the geometry defaults (default)
+  - `a` for right-handed alpha-helix
   - `b` for beta sheet
-  - `la` for left hand helix
-  - `lb` for mirror inverted beta sheet
+  - `la` for left-handed helix
+  - `lb` for mirror beta sheet
 
-  One preset applies to every residue. A comma- or whitespace-separated list
-  (for example `-ss a,b,l`) provides one preset per input residue; explicit
-  `(phi, psi_im1)` pairs are accepted only in a `--spec` file.
-- `-cap` / `--cap` : (optional) capping:
-  - `0` for no capping (default)
-  - `1` for capping (`ACE` at the N terminal and `NME` at the C terminal)
-  - `2` for adding only `ACE` to the N terminal
-  - `3` for adding only `NME` at the C terminal
+  Presets are case-sensitive. One preset applies to every residue. A comma- or
+  whitespace-separated list (for example `-ss a,b,l`) provides one preset per
+  input residue; explicit `(phi, psi_im1)` pairs are accepted only in a
+  `--spec` file.
+- `-cap` / `--cap` : (optional) capping; accepts integers or case-insensitive
+  names (with surrounding whitespace stripped), normalized to integers:
+  - `0` / `none` for no capping (default)
+  - `1` / `ace_nme` for capping (`ACE` at the N terminal and `NME` at the C
+    terminal)
+  - `2` / `ace` for adding only `ACE` to the N terminal
+  - `3` / `nme` for adding only `NME` at the C terminal
+- `--format {pdb,mmcif}` : output format, case-insensitive with surrounding
+  whitespace stripped.
+- `--validate` / `--no-validate` : force validation on or off (mutually
+  exclusive; validation is on by default). `--fail-on-warnings` exits 1 when
+  validation warnings are reported (requires validation).
+- `--dry-run` : print the resolved build plan without writing output/manifest
+  (validation still runs in memory).
+- `-q/--quiet`, `-v/--verbose` : suppress informational stdout or print the
+  effective build configuration to stderr (mutually exclusive).
 
 Legacy invocations keep the historical `USER  Sequence : ...` and
 `USER  generated at ...` header format for single-chain, single-model PDB
-output, the historical PDB layout and success message. Short `Sequence`
+output and the historical PDB layout; the success message is the unified
+summary described above (it starts with `==> Peptide` and has no leading
+space). Short `Sequence`
 lines remain byte-identical to the historical format, and the historical
 `USER  Sequence`, `USER  Models` and `USER  generated at` records end with a
 trailing space before the newline. Every generated `USER` line is at most
@@ -203,6 +336,27 @@ information.
   as `$'A\n'` is stripped and builds one Ala; an internal newline such as
   `"A\nK"` makes the value non-letters-only, so it is split into the two
   standard tokens `A` and `K`. Whitespace-only values are rejected.
+  `-s/--sequence` help states this explicitly: bare letters-only strings
+  including `ACE`, `NME` and `SEP` are legacy one-letter sequences
+  (Ala-Cys-Glu, Asn-Met-Glu, Ser-Glu-Pro); use `--cap` for ACE/NME caps,
+  `ccd:<ID>` for CCD components, `parent:method` for library residues, or
+  comma/space-separated tokens for mixed sequences.
+- **Bare-sequence stderr note (build and append only).** When `build` or
+  `append` receives a legacy letters-only `-s` value that is `ACE`, `NME`, or
+  the ID of a **cached** CCD component (for example `-s SEP` with `SEP.cif`
+  present in the configured cache; checking the cache never accesses the
+  network), it prints a non-fatal note to stderr and still builds/appends the
+  legacy sequence:
+  - build: `note: '-s ACE' is interpreted as the legacy one-letter sequence
+    1A-2C-3E; use --cap for ACE/NME caps or 'ccd:ACE' for a CCD component`
+    (the same wording is used when `ACE` comes from a spec `residues` value);
+  - append: `note: '-s ACE' is interpreted as the legacy one-letter sequence
+    1A-2C-3E; use ccd:ACE if you meant a CCD component (caps are not added by
+    append)`.
+
+  `--quiet` suppresses these notes. `validate` does not print this note; an
+  uncached CCD ID does not trigger it, and ordinary legacy sequences such as
+  `AKSK` produce no note.
 - **Legacy letters are validated one by one.** An invalid letter reports its
   1-based position and suggestions like any token; for example `-s AB` fails
   with `invalid residue token 'B' at position 2`.
@@ -222,7 +376,8 @@ information.
     requires a configured CCD provider: `PCcli` configures one automatically
     and resolves explicit `ccd:<ID>` keys from `--ccd-cache DIR` (default:
     `PEPTIDECONSTRUCTOR_CCD_CACHE` or the user cache) or, unless
-    `--ccd-offline` is given, by fetching
+    `--ccd-offline` is given (and unless a spec sets `ccd_offline: true`
+    without `--ccd-online`), by fetching
     `https://files.rcsb.org/ligands/view/<ID>.cif`. Missing offline cache
     entries, invalid IDs, unsupported components and PDB-name collisions are
     errors (see CCD residues);
@@ -250,45 +405,82 @@ information.
 |---|---|
 | `-s`, `--sequence SEQ` | legacy one-letter sequence or comma/whitespace-separated residue tokens (standard/library/alias/`custom:<ID>`/`ccd:<ID>`); required unless supplied by `--spec` |
 | `-o`, `--output FILE` | output structure path; required unless supplied by `--spec`. PDB by default; `.cif`/`.mmcif` suffix infers mmCIF; `--format` overrides |
-| `-cap`, `--cap {0,1,2,3}` | capping mode (default `0` unless supplied by `--spec`) |
-| `-ss`, `--ss`, `--secondary-structure SS` | one preset for all residues, or one comma/whitespace-separated preset per input residue (e.g. `a,b,l`); numeric `(phi, psi_im1)` pairs only via `--spec` |
+| `-cap`, `--cap {0,1,2,3,none,ace_nme,ace,nme}` | capping mode: none/0 none, ace_nme/1 ACE+NME, ace/2 ACE only, nme/3 NME only; names are case-insensitive with surrounding whitespace stripped and are normalized to integer `0`..`3`; default `0` unless supplied by `--spec` |
+| `-ss`, `--ss`, `--secondary-structure SS` | preset(s) (case-sensitive): `l` keep geometry defaults, `a` right-handed alpha-helix, `b` beta sheet, `la` left-handed helix, `lb` mirror beta sheet; one preset for all residues, or one comma/whitespace-separated preset per input residue (e.g. `a,b,l`); explicit `(phi, psi_im1)` pairs only via `--spec` |
 | `--residue-file FILE` | JSON custom-residue file; repeatable |
-| `--rotamers FILE` | JSON object mapping canonical 0-based residue index strings (e.g. `"1"`) to lists of finite rotamer angles; applies to input residues and overrides spec `rotamers` |
-| `--stereoisomers FILE` | strict JSON object mapping canonical 0-based residue index strings to `"default"` or `"alternate"`; eligible built-in library products only; overrides spec `stereoisomers` |
+| `--rotamers FILE` | JSON object mapping canonical 0-based input residue index strings (not 1-based PDB residue numbers/header positions; e.g. `"1"`) to lists of finite rotamer angles; applies to input residues and overrides spec `rotamers` |
+| `--stereoisomers FILE` | strict JSON object mapping canonical 0-based input residue index strings (not 1-based PDB residue numbers/header positions) to `"default"` or `"alternate"`; eligible built-in library products only; overrides spec `stereoisomers` |
 | `--add-hydrogens` | optional RDKit post-processing: add explicit hydrogens to all standard, uncapped, OXT-terminated chains/models (heavy-atom coordinates unchanged) |
 | `--optimize {MMFF94,UFF}` | optional RDKit force-field optimization (case-insensitive; implies `--add-hydrogens`); all chains/models must be standard uncapped peptides |
 | `--max-iters N` | integer in `1..1000000` (default `200`); only valid with `--optimize` or spec `chemistry.optimize`. Values above `1000000` are semantic errors (exit 1) rejected before RDKit or input validation |
-| `--format {pdb,mmcif}` | output format; overrides spec `format` and `.cif`/`.mmcif` suffix inference |
-| `--models N` | number of models (integer >= 1, default `1`); values > 1 use the multi-model builder/header; may come from spec `models` |
-| `--spacing ANGSTROM` | gap in Angstrom between consecutive chains along +x (finite real in `[0, 1000000]`, default `10.0`; values above `1000000` are rejected cleanly as semantic errors, exit 1); may come from spec `spacing`. Final coordinates after layout/offset/models are separately validated against `|coord| <= 1000000` (see Coordinate bounds) |
-| `--layout {x,origin}` | multi-chain placement: `x` (default) packs chains along +x with `--spacing`; `origin` builds every chain at its own coordinates (spacing ignored); per-chain `offset` applies after layout. Matching is case-insensitive with surrounding whitespace stripped and is normalized to lowercase in the manifest |
+| `--format {pdb,mmcif}` | output format (case-insensitive with surrounding whitespace normalized to lowercase); overrides spec `format` and `.cif`/`.mmcif` suffix inference |
+| `--models N` | number of models to write (count, integer >= 1, default `1`); values > 1 use the multi-model builder/header; may come from spec `models`. Contrast with `append`/`validate` `--model`/`--model-index`, which select a single 0-based model index |
+| `--spacing ANGSTROM` | gap in Angstrom between consecutive chains along +x (finite real in `[0, 1000000]`, default `10.0`; values above `1000000` are rejected cleanly as semantic errors, exit 1); may come from spec `spacing`. Has no effect for a single-chain build (a note is printed to stderr; used to position multiple chains). Final coordinates after layout/offset/models are separately validated against `|coord| <= 1000000` (see Coordinate bounds) |
+| `--layout {x,origin}` | multi-chain placement: `x` (default) packs chains along +x with `--spacing`; `origin` builds every chain at its own coordinates (spacing ignored); per-chain `offset` applies after layout. Has no effect for a single-chain build (a note is printed to stderr; used to position multiple chains). Matching is case-insensitive with surrounding whitespace stripped and is normalized to lowercase in the manifest |
+| `--chain-id ID` | chain ID for a single-chain build (default `A`). Must be a single printable non-whitespace ASCII character (`[!-~]`); invalid values exit 1 with `chain_id must be a single printable non-whitespace ASCII character, got ...`. Cannot be combined with a multi-chain `chains` spec (`--chain-id cannot be used with a spec file that defines 'chains'; set chain_id on each chain entry instead`); multi-chain definitions and per-chain `offset` remain spec-only. A non-`A` single-chain build uses the multi-chain builder/header with chain-prefixed `X=...`/`X:...` records (punctuation IDs percent-encoded), sets manifest `chain_id` to `X`, and validates/reports chain `X` |
 | `--ccd-cache DIR` | wwPDB CCD `<ID>.cif` cache directory for `ccd:<ID>` keys (default: `PEPTIDECONSTRUCTOR_CCD_CACHE` or the user cache; created only when a fetched CIF is written) |
-| `--ccd-offline` | never access the network for `ccd:<ID>` keys; missing cache entries are errors (can enable offline from a spec, but not disable `"ccd_offline": true`) |
+| `--ccd-offline` / `--ccd-online` | mutually exclusive. `--ccd-offline` never accesses the network for `ccd:<ID>` keys (missing cache entries are errors); `--ccd-online` allows network access when a cached CIF is missing and overrides a spec `"ccd_offline": true`. Without either flag, a spec's `ccd_offline` value is used (default `false`) |
 | `--spec FILE` | JSON job spec (schema version 1) |
 | `--manifest FILE` | write a JSON manifest describing the build |
-| `--no-validate` | skip automatic validation before writing output |
+| `--validate` / `--no-validate` | mutually exclusive; force automatic validation on (default, and overrides a spec `"validate": false`) or skip it. Validation is on by default unless the spec sets `"validate": false` |
+| `--fail-on-warnings` | exit 1 when validation reports warnings (requires validation; no output or manifest is written on failure, and existing output/manifest files are left untouched). Combining with `--no-validate` or spec `"validate": false` is an error: `--fail-on-warnings requires validation (do not combine with --no-validate / spec validate: false)` |
+| `--dry-run` | print the resolved build plan to stdout without writing output or manifest (validation still runs in memory; parent directories are not created; a missing output path is still an error; `--quiet` does not suppress the plan, while the single-chain `--layout`/`--spacing` stderr note is still printed unless `--quiet`) |
+| `-q`, `--quiet` | suppress informational stdout (success banner, bare-sequence notes) and the single-chain `--layout`/`--spacing` stderr note; warnings and errors still go to stderr; dry-run plans are still printed |
+| `-v`, `--verbose` | print the effective build settings line to stderr (for example `verbose: build chains=1 output=out.pdb format=pdb models=1 layout=x spacing=10.0 cap=0 validation=on chemistry=off chain=A`) |
+| `--version` | print `PCcli 0.2.1` and exit 0 |
 
 `--spec` and `-s/--sequence` are mutually exclusive. Explicit CLI flags
 override the corresponding spec fields (`-o`, `--cap`, `--ss`, `--manifest`,
-`--no-validate`, `--rotamers`, `--stereoisomers`, `--format`, `--models`,
-`--spacing`, `--layout`, chemistry flags, `--ccd-cache`; `--ccd-offline` can
-only enable offline mode). CLI chemistry flags merge with spec `chemistry`
-and CLI values win; `--max-iters` without optimization or optimization without
-hydrogens is a semantic error (exit 1). CLI
+`--validate`/`--no-validate`, `--rotamers`, `--stereoisomers`, `--format`,
+`--models`, `--spacing`, `--layout`, chemistry flags, `--ccd-cache`,
+`--ccd-offline`/`--ccd-online`). Validation flags override the spec's
+`validate` boolean: `--validate` forces validation on even when the spec sets
+`"validate": false`, and `--no-validate` skips it; without either flag the
+spec value (default `true`) wins. `--ccd-offline` forces offline resolution
+and `--ccd-online` forces online resolution; without either flag a spec's
+`"ccd_offline"` value (default `false`) is used. CLI chemistry flags merge
+with spec `chemistry` and CLI values win; `--max-iters` without optimization
+or optimization without hydrogens is a semantic error (exit 1). CLI
 `--residue-file` paths are combined with the spec's `residue_files` and
 deduplicated by file identity (same path spelling, relative path, symlink or
 hard link; genuinely different files defining the same ID still error). When
 the spec defines `chains`, global `--cap`, `--ss/--secondary-structure` and
-`--rotamers`/`--stereoisomers` flags are rejected (set them per chain);
-`--models`, `--spacing`, `--layout`, `--format`, `-o`, `--manifest`,
-`--no-validate`, chemistry flags and CCD flags still apply globally. The
-overall defaults are `cap` 0, secondary structure `"l"`, `models` 1,
-`spacing` 10.0, `layout` `"x"` and PDB output; a missing output path is an
-error. Output, manifest, spec, residue files and rotamers/stereoisomers files
-are checked for path collisions before writing. Relative
+`--rotamers`/`--stereoisomers` flags are rejected (set them per chain), and
+`--chain-id` is rejected (set `chain_id` on each chain entry); `--models`,
+`--spacing`, `--layout`, `--format`, `-o`, `--manifest`,
+`--validate`/`--no-validate`, `--fail-on-warnings`, chemistry flags and CCD
+flags still apply globally. The overall defaults are `cap` 0, secondary
+structure `"l"`, `models` 1, `spacing` 10.0, `layout` `"x"`, chain ID `"A"`
+and PDB output; a missing output path is an error. Output, manifest, spec,
+residue files and rotamers/stereoisomers files are checked for path collisions
+before writing. Relative
 paths (including paths inside a spec file and the CCD cache path) are resolved
 as given relative to the current working directory, not relative to the spec
-file's directory.
+file's directory. A literal `-` is not accepted for any build path option
+(`--output`, `--manifest`, `--spec`, `--residue-file`, `--rotamers`,
+`--stereoisomers`, `--ccd-cache`): it fails with exit code 1 and
+`<what> '-' is not supported: provide a file path (stdin/stdout conventions
+are not implemented)` (for example `--output '-' is not supported: provide a
+file path (stdin/stdout conventions are not implemented)`), and no file named
+`-` is created. A spec whose `output`, `manifest`, `residue_files[i]` or
+`ccd_cache` is `"-"` is rejected with the same wording using
+`spec 'output'`, `spec 'manifest'`, `spec 'residue_files[0]'` or
+`spec 'ccd_cache'`; stdin/stdout conventions are not implemented. The same
+literal-`-` rejection with the standard `<what> '-' is not supported: provide
+a file path (stdin/stdout conventions are not implemented)` message applies to
+`validate`, `list` and `show` (see their sections).
+
+For a single-chain build (`residues`/`-s`, including `models > 1` or a non-`A`
+`--chain-id`, or a `chains` spec with exactly one chain), `--layout` and
+`--spacing` have no effect because they position multiple chains relative to
+each other. If the effective `layout` is not `x` or the effective `spacing` is
+not `10.0` (whether from CLI flags or spec fields), a non-fatal note is
+printed once to stderr:
+`note: --layout/--spacing have no effect for a single-chain build (they position multiple chains relative to each other)`. The note is suppressed by
+`--quiet`, is still printed by `--dry-run` (the plan still shows the resolved
+`layout` and `spacing` values), and is printed after the `--verbose` line when
+both are used. Multi-chain builds (two or more chains) and default values
+(`layout: x`, `spacing: 10.0`) never print the note.
 
 #### JSON job spec (`--spec`)
 
@@ -307,13 +499,13 @@ A spec file is a JSON object with `schema_version: 1` and these fields:
 | `residue_files` | optional list of custom-residue file paths |
 | `output` | optional non-empty output structure path; required overall if `-o` is not given |
 | `manifest` | optional non-empty manifest path |
-| `validate` | optional boolean, default `true` |
-| `format` | optional `"pdb"` or `"mmcif"`; overrides `.cif`/`.mmcif` suffix inference. Without it, `.cif`/`.mmcif` output suffixes select mmCIF and all other suffixes default to PDB |
+| `validate` | optional boolean, default `true`. `build --validate` overrides `"validate": false`; `build --no-validate` skips validation |
+| `format` | optional strict-lowercase `"pdb"` or `"mmcif"` (the spec field is not case-normalized; CLI `--format` is); overrides `.cif`/`.mmcif` suffix inference. Without it, `.cif`/`.mmcif` output suffixes select mmCIF and all other suffixes default to PDB |
 | `models` | optional integer >= 1 (default `1`; booleans rejected). Values > 1 duplicate the chains into models 0..`models`-1 |
 | `spacing` | optional finite real number in `[0, 1000000]` (default `10.0`; booleans rejected). Minimum x-axis gap between consecutive chains; values above `1000000` are rejected cleanly. Final coordinates after layout/offset/models must also satisfy `|coord| <= 1000000` (see Coordinate bounds) |
 | `layout` | optional `"x"` (default; bounding-box packing along +x with `spacing`) or `"origin"` (no automatic chain translation; `spacing` ignored); per-chain `offset` is applied after either layout. Matching is case-insensitive with surrounding whitespace stripped; the parsed spec and manifest store lowercase `"x"`/`"origin"` |
 | `ccd_cache` | optional non-empty string; CCD cache directory (same semantics as `--ccd-cache`) |
-| `ccd_offline` | optional boolean (default `false`); forbids network access for CCD resolution (same semantics as `--ccd-offline`) |
+| `ccd_offline` | optional boolean (default `false`); forbids network access for CCD resolution (same semantics as `--ccd-offline`). `build --ccd-online` overrides `"ccd_offline": true`; without either CLI flag the spec value applies |
 
 Per-chain `offset` (in `chains`, not top-level single-chain mode) is an
 optional list/tuple of three finite real numbers `[dx, dy, dz]`, each with
@@ -346,8 +538,12 @@ semantic errors (for example `--max-iters` without optimization or above
 or unsupported chemistry residues/caps, and final coordinate-bound violations
 after layout/offset/models) are also reported as `error: ...`
 with exit code 1; chemistry limits are checked before RDKit or input
-validation. `--no-validate` cannot turn validation back on when the spec
-sets `"validate": false`. In the manifest, `input` preserves the supplied
+validation. Validation flags override the spec: `--validate` turns validation
+on even when the spec sets `"validate": false`, and `--no-validate` skips
+validation regardless of the spec (mutually exclusive with `--validate`).
+`--fail-on-warnings` with `"validate": false` (or `--no-validate`) is a
+semantic error (exit 1). Likewise `--ccd-online` overrides spec
+`"ccd_offline": true`. In the manifest, `input` preserves the supplied
 value (including surrounding whitespace), while per-residue `input_key`
 values are stripped.
 
@@ -417,38 +613,99 @@ built-in library products accept `"alternate"`):
 
 #### Validation before writing
 
-Build validation is on by default:
+Build validation is on by default (a spec may opt out with `"validate": false`;
+`--validate` forces it on, `--no-validate` skips it, and the two flags are
+mutually exclusive). `--fail-on-warnings` requires validation and turns
+warning-only results into a failure:
 
 - single-chain, single-model builds (`residues` or `-s`, `models` 1): clean →
-  no extra output and the historical success message; warnings only → full
-  validation summary to stderr and output/manifest still written; errors →
-  summary to stderr and **no output and no manifest** written (exit code 1).
-  The manifest `validation` object is `{ok, errors, warnings, issues}`.
-- single-chain builds with `models > 1`: chain `A` is validated in every
-  model; issue entries carry `chain_id: "A"` and `model_id`; summary starts
-  `Validation: X error(s), Y warning(s) across N model(s).` The manifest
-  uses the four-key aggregate shape `{ok, errors, warnings, issues}` with those
-  annotations on each issue.
+  no extra output and the success summary (see Output header and PDB
+  writing); warnings only → full validation summary to stderr and
+  output/manifest still written; errors → summary to stderr and **no output
+  and no manifest** written (exit code 1, existing output/manifest files left
+  untouched). The manifest `validation` object is
+  `{ok, errors, warnings, issues}`. With `--fail-on-warnings`, warnings also
+  exit 1 with no output/manifest written and existing files untouched; the
+  validation summary is still printed to stderr and the success summary is
+  not printed.
+- single-chain builds with `models > 1`: the built chain (default `A`, or the
+  `--chain-id` value) is validated in every model; issue entries carry
+  `chain_id` (the built chain ID) and `model_id`; summary starts `Validation:
+  X error(s), Y warning(s) across N model(s).` and issue lines include
+  `model M chain <chain_id>`. The manifest uses the four-key aggregate shape
+  `{ok, errors, warnings, issues}` with those annotations on each issue. A
+  single-model build with `--chain-id X` validates and reports chain `X`
+  (standard single-chain summary) and stores the chain ID at manifest
+  `chain_id`; its manifest `validation` object is the standard four-key
+  aggregate.
 - `chains` builds: every chain is validated in every model, and inter-chain
   heavy-atom clashes are
   checked in every model with the clash cutoff. For `models == 1` the manifest
   `validation` object aggregates results as
   `{ok, errors, warnings, issues, chains: [{chain_id, ok, errors, warnings, issues}, ...]}`
   and adds `interchain_clashes` when inter-chain clashes occur; aggregate
-  per-residue issues carry `chain_id`, and chain summary lines mark issues
-  with `@ chain <ID>`. For `models > 1` the payload additionally contains a
+  per-residue issues carry `chain_id`, and the stderr summary reads
+  `Validation: E error(s), W warning(s) across N chain(s).` with per-chain
+  issue lines `@ chain <ID> residue ...` and inter-chain clash lines
+  `@ interchain: ...`. For `models > 1` the payload additionally contains a
   `models` decomposition list (each entry has `model_id`, `ok`, `errors`,
   `warnings`, `issues`, `chains`) and each chain entry has a `models` list
   (per-model `{model_id, ok, errors, warnings, issues}`); inter-chain clash
-  entries have `chain_id: null` and `model_id`.
+  entries have `chain_id: null` and `model_id`; the stderr summary reads
+  `Validation: E error(s), W warning(s) across C chain(s) and M model(s).`
+  with `@ chain <ID> model <M> ...` and `@ model <M> interchain: ...` issue
+  lines.
 - Per-chain/model error context: errors → summary to stderr, no output and no
   manifest, exit code 1; warnings → summary to stderr, output/manifest
-  written. Clean → no extra output.
+  written. Clean → no extra output. `--fail-on-warnings` also fails on
+  warnings (including multi-chain inter-chain clash warnings), exits 1, and
+  writes neither output nor manifest.
 
 `--no-validate` (or `"validate": false` in a spec) skips validation. Skipped
 validation is recorded with `ok: null`, zero error/warning counts and empty
 `issues` lists at the top level and per reported chain/model entry (legacy
-shapes retained).
+shapes retained). The success summary then reports `validation: skipped`.
+`--validate` overrides a spec `"validate": false`; `--fail-on-warnings` with
+`--no-validate` or spec `"validate": false` is a semantic error (exit 1,
+message `--fail-on-warnings requires validation (do not combine with
+--no-validate / spec validate: false)`).
+
+`--dry-run` performs the in-memory build and validation, prints the
+deterministic plan to stdout (see below), and returns 1 if validation would
+block writing (errors, or warnings with `--fail-on-warnings`) without creating
+output or manifest or parent directories. Plan fields are:
+
+```
+Dry run: build
+sequence: 1A-2K (chain A)
+output: out.pdb (pdb)
+manifest: none
+models: 1
+layout: x spacing: 10.0
+validation: on (warnings fail: false)
+chemistry: off
+```
+
+For `chains` specs the plan instead starts `Dry run: build`, `chains: N`, then
+one `chain <id>: <labels> cap=<n> ss=<arg>` line per chain (with
+`offset=[dx, dy, dz]` when set), followed by the same `output`/`manifest`/
+`models`/`layout`/`validation`/`chemistry` lines. `validation: off` appears
+with `--no-validate` (or spec `"validate": false`), `validation: on (warnings
+fail: true)` with `--fail-on-warnings`, and active chemistry renders as
+`chemistry: add_hydrogens=True optimize=False force_field=MMFF94
+max_iters=200`. Validation warnings/errors are printed to stderr during
+dry-run; `--quiet` does not suppress the plan. For a single-chain build with
+non-default effective `layout`/`spacing`, the single-chain note above is also
+printed to stderr during dry-run unless `--quiet`; the plan still shows the
+resolved `layout`/`spacing` values. A missing output path is still an error,
+and output/manifest parent directories must already exist.
+
+`--quiet` suppresses the success summary, bare-sequence notes and the
+single-chain `--layout`/`--spacing` note (validation warnings/errors remain on
+stderr). `--verbose` prints the effective build configuration line to stderr
+before building; when both `--verbose` and the single-chain note apply, the
+note follows the verbose line. Neither flag changes the validation exit code
+or the manifest content.
 
 Build order is: stereoisomer variant → secondary structure → rotamers →
 caps → optional chemistry post-processing → validation → output write. When
@@ -538,10 +795,15 @@ an eligible product, its `Map` entry appends `,stereoisomer=alternate`
 (for example `1=P:hydroxylation(...,site=CG,stereoisomer=alternate)`);
 default-variant entries are unchanged.
 
-Multi-chain PDBs (any `chains`-based spec, including a single chain, or
-single-chain builds with `--models > 1`) use chain-prefixed headers instead
-of `USER  Sequence`: single-chain `chains` specs write `Residues` records
-starting with `chain=` and `Map` records starting with `chain:`. In
+Multi-chain PDBs (any `chains`-based spec, including a single chain,
+single-chain builds with `--models > 1`, and single-chain builds using a
+non-`A` `--chain-id`) use chain-prefixed headers instead of `USER  Sequence`:
+single-chain `chains` specs and non-`A` `--chain-id` builds write `Residues`
+records starting with `<chain>=` and `Map` records starting with
+`<chain>:` (for example `USER  Residues : X=1A-2K` or, for chain `:`,
+`USER  Residues : %3A=1A-2K:fluorination-3K`). The default single-chain
+single-model build with chain `A` keeps the unprefixed legacy `Sequence`
+(or `Residues`/`Map` for extended tokens) records. In
 multi-chain `Residues` records (`chain=...`) and `Map` records
 (`chain:position=...`), chain IDs are percent-encoded: characters in
 `[A-Za-z0-9_-]` are written unchanged and every other UTF-8 byte is written
@@ -607,15 +869,33 @@ replacement gets the default mode; the path-collision guard resolves real
 paths conservatively. The guard refuses (exit code 1) when `output` and
 `manifest` are the same file or when `output`/`manifest` resolves to the
 `--spec` file, any `--residue-file`, the `--rotamers` file or the
-`--stereoisomers` file, so input files are never overwritten. The output and
-manifest are each written atomically,
-but not as one transaction across both files. The success message is printed
-to stdout and keeps the legacy style, using capped labels joined by `-`
-(multi-chain labels are `CHAIN:...` separated by `; `), for example:
+`--stereoisomers` file, so input files are never overwritten.
+When both `output` and `--manifest` are requested, the two temporary files
+are prepared before either target is replaced: a manifest preparation failure
+(for example an over-long manifest name or a missing manifest directory)
+leaves no new output, removes temporary files and leaves any existing output
+untouched. The final two `os.replace` calls are still sequential rather than a
+single atomic swap across both paths: if the second replacement itself fails,
+the output may already have been replaced while the manifest was not. Output
+and manifest are both written only after validation succeeds (or is skipped);
+validation errors or `--fail-on-warnings` leave existing files untouched.
+
+The success message is printed to stdout unless `--quiet` is given. It uses
+capped labels joined by `-` (multi-chain labels are `CHAIN:...` separated by
+`; `), has no leading space, no `May you good day` line, and reports the
+effective chain(s), model count and validation status:
 
 ```
-==> Peptide 1A-2S:phosphorylation-3K has been generated and saved to modified.pdb.
+==> Peptide 1A-2S:phosphorylation-3K has been generated and saved to modified.pdb (chain A, models: 1, validation: 0 error(s), 0 warning(s)).
 ```
+
+With `--chain-id X` the message reads `(chain X, models: 1, validation: ...)`;
+multi-chain builds read `(chains: A, B, models: 1, validation: ...)`; skipped
+validation reports `validation: skipped`; and active chemistry appends
+`, chemistry: enabled` inside the parentheses. `--verbose` additionally prints
+the effective build configuration line to stderr; validation warnings/errors
+are also printed to stderr (the success line is not printed when validation
+errors or `--fail-on-warnings` prevent writing).
 
 Coordinate bounds and serialization validation: `io.MAX_COORDINATE_MAGNITUDE`
 is `1000000.0`. Multi-chain `spacing` must lie in `[0, 1000000]`, chain
@@ -730,16 +1010,31 @@ their identifiers. Insertion is atomic on failure.
 
 #### Manifest (`--manifest`)
 
-`--manifest FILE` writes an optional JSON manifest atomically after the output
-file, only when validation does not report errors (or validation is skipped).
-It contains:
+`--manifest FILE` writes an optional JSON manifest (schema
+`manifest.schema.json`) together with the output. Both temporary files are
+prepared before either target is replaced (see Output header and PDB
+writing), and the manifest is written only when validation does not report
+errors (or validation is skipped, and not when `--fail-on-warnings` fails on
+warnings). It contains:
 
 - `schema_version`: `1`; `tool_version`: `"0.2.1"`.
 - `input`: single-chain mode: the sequence value as supplied (string or token
   list, including surrounding whitespace); multi-chain mode: a list of the
   chain inputs in order.
+- `chain_id` (single-chain mode only): the built chain ID, `"A"` by default or
+  the `--chain-id` value (single printable non-whitespace ASCII character);
+  multi-chain manifests have no top-level `chain_id` (each `chains[i]` entry
+  carries its own). The schema treats top-level `chain_id` as optional for
+  backward compatibility with manifests from earlier versions, while the
+  current runtime always emits it for single-chain builds.
+- `position_base`: `0` in both single-chain and multi-chain manifests. It
+  documents that manifest residue `position` values are 0-based input-residue
+  indices; PDB residue numbers and `USER` header positions remain 1-based.
+  Like `chain_id`, the schema property is optional for legacy manifests, but
+  the current runtime always emits `position_base: 0`.
 - `residues` (single-chain): one object per input residue with `position`
-  (0-based input index), `input_key`, `resolved_key`, `kind` (`standard`,
+  (0-based input index; see `position_base`), `input_key`, `resolved_key`,
+  `kind` (`standard`,
   `library`, `alias`, `custom` or `ccd`), `pdb_name`, `chirality`, `parent`,
   `method`, `site`, `equivalent_to` and `provenance`. Standard entries have
   `parent`, `method`, `site`, `equivalent_to` and `provenance` set to `null`;
@@ -762,7 +1057,11 @@ It contains:
   and per-chain mappings are normalized objects or `null`; single-chain
   builds with `models > 1` retain top-level
   `residues`/`cap`/`secondary_structure`/`rotamers`/`stereoisomers` and add a
-  one-entry `chains` list.
+  one-entry `chains` list (with the built chain ID, including a non-`A`
+  `--chain-id`). Per-chain `position` values are also 0-based
+  (`position_base: 0`); single-chain builds with a non-`A` `--chain-id` and
+  `models == 1` keep the single-chain manifest shape (top-level `residues`,
+  `chain_id`, `position_base`).
 - `rotamers`: normalized object mapping index strings to float lists, or
   `null` (always `null` for chains-based builds); `stereoisomers`: normalized
   object mapping index strings to `"default"`/`"alternate"`, or `null`.
@@ -791,7 +1090,8 @@ It contains:
   add `interchain_clashes`; chains-based builds with `models > 1` add a
   top-level `models` decomposition list and a per-chain `models` list (see
   Validation before writing). Single-chain multi-model builds keep the four-key
-  aggregate with issue entries annotated by `model_id` and `chain_id: "A"`. `errors` and
+  aggregate with issue entries annotated by `model_id` and `chain_id` (the
+  built chain ID). `errors` and
   `warnings` are counts, and `issues` entries have `severity`, `code`,
   `residue_id`, `message`, `value` and `expected` (plus optional
   `chain_id`/`model_id` annotations). `code` is an open-ended string, so new
@@ -811,6 +1111,8 @@ shortened here):
   "schema_version": 1,
   "tool_version": "0.2.1",
   "input": "A,S:phosphorylation,K",
+  "chain_id": "A",
+  "position_base": 0,
   "residues": [
     {
       "position": 0,
@@ -900,6 +1202,7 @@ shortened here:
   "schema_version": 1,
   "tool_version": "0.2.1",
   "input": ["A,S:phosphorylation,K", "A,ccd:SEP,K"],
+  "position_base": 0,
   "chains": [
     {
       "chain_id": "A",
@@ -1383,40 +1686,93 @@ if chemistry.rdkit_available():
 ### `append`
 
 ```
-PCcli append -i INPUT -o OUTPUT -s SEQ [--residue-file FILE ...]
-             [--chain A] [--model 0] [--terminus {C,N}]
-             [--insert-after RESNUM]
+PCcli append -i INPUT -o FILE -s SEQ [--residue-file FILE ...]
+             [--chain CHAIN] [--model INDEX | --model-index INDEX]
+             [--terminus {C,N}] [--insert-after RESNUM]
              [--preserve-oxt | --no-preserve-oxt] [-ss SS]
+             [--validate | --no-validate] [--fail-on-warnings]
              [--rotamers FILE] [--stereoisomers FILE]
-             [--validate] [--format {pdb,mmcif}]
+             [--format {pdb,mmcif}] [--input-format {pdb,mmcif}]
+             [--manifest FILE] [--in-place]
              [--preserve-header | --no-preserve-header | --rewrite-header]
-             [--ccd-cache DIR] [--ccd-offline]
+             [--ccd-cache DIR] [--ccd-offline | --ccd-online]
+             [-q | -v] [--dry-run] [--version]
 ```
 
 - `-i` / `--input` (required) : existing PDB (`.pdb`/`.ent`) or mmCIF
-  (`.cif`/`.mmcif`) file; format is inferred from the suffix (unknown suffixes
-  are errors).
+  (`.cif`/`.mmcif`) file. Input format is inferred from the suffix
+  (`.pdb`/`.ent` → PDB, `.cif`/`.mmcif` → mmCIF); for other suffixes pass
+  `--input-format {pdb,mmcif}` (case-insensitive, whitespace normalized), or
+  the error reads `Cannot infer structure format from path '...': expected a
+  .pdb, .ent, .cif or .mmcif suffix; pass format explicitly ('pdb' or
+  'mmcif') (use --input-format pdb|mmcif for other suffixes)`.
 - `-o` / `--output` (required) : output structure file; format follows
   `--format` or suffix inference (`.cif`/`.mmcif` → mmCIF, all other suffixes
-  → PDB). May equal `--input` for an atomic in-place update (an in-place
-  `.cif` stays mmCIF), but may not equal a `--residue-file`, `--rotamers` or
-  `--stereoisomers` file (path collision refused). It follows the same
-  atomic-write mode,
-  trailing-separator and symlink policy as `build`.
+  → PDB). It may equal `--input` for an atomic in-place update (an in-place
+  `.cif` stays mmCIF) and is subject to the in-place rules below. It may not
+  equal a `--residue-file`, `--rotamers`, `--stereoisomers` or `--manifest`
+  file, and `--manifest` may not equal `--input`/`--output` (path collisions
+  refused). It follows the same atomic-write mode (including output+manifest
+  pair preparation; see `build`), trailing-separator and symlink policy as
+  `build`.
 - `-s` / `--sequence` (required) : residues to add, using the same unified
   parser as `build` (standard, library, alias, custom and CCD tokens; CCD
   resolved with `--ccd-cache`/`--ccd-offline` or online, custom with
   `--residue-file`). Caps are not accepted as sequence tokens; a bare `-s
-  NME` is the legacy sequence Asn-Met-Glu (see Sequence syntax).
-- `--residue-file` (repeatable) : JSON custom-residue files.
-- `--ccd-cache DIR` / `--ccd-offline` : CCD cache/offline options (as in
-  `build`).
-- `--chain` : chain to modify (default `A`).
-- `--model` : model index containing the chain to modify (integer >= 0,
-  default `0`). Only the selected model/chain is modified; other models and
-  chains are preserved unchanged. A non-integer is an argparse error (exit 2);
-  a negative or missing model is a CLI error (exit 1).
-- `--terminus {C,N}` : which terminus to extend (`C` default, `N` prepends).
+  NME` is the legacy sequence Asn-Met-Glu (see Sequence syntax). A bare
+  letters-only `-s ACE`/`NME` or cached CCD ID (for example `SEP` with a
+  cached `SEP.cif`) prints the append-specific stderr note (unless `--quiet`):
+  `note: '-s ACE' is interpreted as the legacy one-letter sequence 1A-2C-3E;
+  use ccd:ACE if you meant a CCD component (caps are not added by append)`.
+- `--residue-file` (repeatable) : JSON custom-residue files. A literal `-`
+  is rejected with `--residue-file '-' is not supported: provide a file path
+  (stdin/stdout conventions are not implemented)` (exit 1); stdin/stdout
+  conventions are not implemented.
+- `--ccd-cache DIR` / `--ccd-offline` / `--ccd-online` : CCD cache/offline/
+  online options (as in `build`; `--ccd-offline` and `--ccd-online` are
+  mutually exclusive).
+- `--chain` : chain to modify. If omitted, a structure with a single chain
+  auto-selects that chain (for example chain `X`); a multi-chain structure
+  selects `A` and prints
+  `note: structure has N chains (A, B); using chain 'A' in model 0 (use
+  --chain ID to select another)` to stderr unless `--quiet`. If the structure
+  has multiple chains and no `A`, the command fails with `Chain 'A' not found
+  in model M (available chains: [...]); use --chain ID`; an explicit
+  `--chain ID` that is absent fails with `Chain 'ID' not found in model M
+  (available chains: [...])`.
+- `--model` / `--model-index` : 0-based model index containing the chain to
+  modify (integer >= 0, default `0`; `--model-index` is an alias). Only the
+  selected model/chain is modified; other models and chains are preserved
+  unchanged. Non-integer or negative values are argparse errors (exit 2,
+  `model index must be an integer >= 0`); a missing model is a CLI error
+  (exit 1, `Model 5 not found in the structure (available models: [0])`).
+- `--input-format {pdb,mmcif}` : explicit input format overriding suffix
+  inference; case-insensitive with surrounding whitespace stripped; invalid
+  choices are argparse errors (exit 2).
+- `--manifest FILE` : write a JSON append manifest atomically together with
+  the output (pair temp files prepared before either replace). Shape
+  (`schemas/append_manifest.schema.json`): `schema_version: 1`,
+  `tool_version: "0.2.1"`, `command: "append"`, `action` (`append`,
+  `prepend` or `insert`), `input`, `output`, `format` (`pdb`/`mmcif`),
+  `model_id`, `chain_id`, `sequence` (list of added residue tokens),
+  `input_sequence` (raw `-s` value), `residue_count`, `insert_after`
+  (integer or `null`), `terminus` (`"C"`, `"N"` or `null` for insertion),
+  `preserve_oxt` (boolean), `header_mode` (`preserve`, `drop` or `rewrite`),
+  `in_place` (boolean), `catalog` (catalog metadata) and `validation`
+  (`null` with `--no-validate`, otherwise `{ok, errors, warnings, issues}`).
+  Manifest path collisions with output, input, `--residue-file`,
+  `--rotamers` or `--stereoisomers` files are refused before writing.
+- `--terminus {C,N}` : which terminus to extend (`C` default; case- and
+  whitespace-insensitive, normalized uppercase; an explicit `--terminus`
+  cannot be combined with `--insert-after`, any value including `C` is
+  rejected with `--insert-after cannot be combined with --terminus; insertion
+  is strictly internal between residues (omit --terminus or use --terminus N
+  without --insert-after to prepend)`). N prepends new residues before the
+  existing first residue and can produce negative residue numbers when the
+  chain starts at 1: prepended residues are numbered `old_first-n`..`old_first-1`
+  (for example prepending `G` to a chain starting at residue 1 gives residue 0,
+  and prepending `AG` gives -1 and 0 for `A` and `G`); use `--rewrite-header`
+  to update header records for the extended chain.
   For `C`, the current last residue must be one of the 20 standard amino
   acids with `N`/`CA`/`C`/`O`; its carbonyl `O` is re-placed to keep the new
   peptide bond planar, and `OXT` moves as described below. For `N`, the new
@@ -1447,22 +1803,27 @@ PCcli append -i INPUT -o OUTPUT -s SEQ [--residue-file FILE ...]
 - `--insert-after RESNUM` : insert the new residues strictly inside the chain
   immediately after the unique residue whose sequence number
   (`residue.id[1]`, insertion codes ignored) equals `RESNUM`, instead of
-  extending a terminus. `--insert-after` cannot be combined with `--terminus
-  N` (insertion is internal only; a C-terminal anchor is also rejected with a
-  hint to use `--terminus C`). The anchor must be a non-hetero, non-cap
+  extending a terminus. `--insert-after` cannot be combined with any explicit
+  `--terminus` value or with `--preserve-oxt`/`--no-preserve-oxt` (`--insert-after
+  cannot be combined with --preserve-oxt/--no-preserve-oxt; OXT is carried
+  with the rigid suffix`); a C-terminal anchor is rejected with a hint to use
+  `--terminus C` for append. The anchor must be a non-hetero, non-cap
   standard amino acid and the following residue must be a standard amino acid
   with `N`/`CA`/`C`/`O`; missing residue numbers (the error lists available
   numbers), ambiguous numbers shared by insertion codes (the error lists the
   insertion codes), hetero/cap anchors and non-standard following residues are
   rejected before mutation. New residues may be standard/library/alias/custom/
-  CCD keys (not caps); `--ss`, `--rotamers`, `--stereoisomers`, `--validate`,
-  `--model` and header options apply to the final structure. Numbering,
+  CCD keys (not caps); `--ss`, `--rotamers`, `--stereoisomers`, validation
+  (default on; `--no-validate`/`--fail-on-warnings`), `--model`/
+  `--model-index` and header options apply to the final structure. Numbering,
   rigid-suffix relocation, atom preservation and altloc behavior are described
   under [Extending an existing structure](#extending-an-existing-structure):
   existing residue numbers/insertion codes are never renumbered, the suffix
   moves as one proper rigid body preserving its internal geometry/IDs/`OXT`,
   and failures are atomic. Success is reported as
-  `Inserted N residue(s) -> OUTPUT`.
+  `Inserted N residue(s) after residue R of chain A (model 0) -> OUTPUT
+  (validation: 0 error(s), 0 warning(s))` (see the success-message list
+  below).
 - `--preserve-oxt` / `--no-preserve-oxt` : mutually exclusive; the default is
   to preserve `OXT` (`--preserve-oxt`). `OXT` handling follows the same rules
   as the Python API: the old terminus loses its `OXT` (it becomes internal)
@@ -1472,29 +1833,98 @@ PCcli append -i INPUT -o OUTPUT -s SEQ [--residue-file FILE ...]
 - `-ss` / `--ss` / `--secondary-structure` : presets for the added/inserted
   residues: one preset for all of them or one per residue (e.g. `--ss a,b`);
   numeric `(phi, psi_im1)` pairs are not accepted here.
-- `--rotamers FILE` : JSON object mapping canonical 0-based indices in the
-  added/inserted sequence to lists of finite rotamer angles (same strict
+- `--rotamers FILE` : JSON object mapping canonical 0-based input residue
+  index strings for the appended/inserted residues (not 1-based PDB residue
+  numbers/header positions) to lists of finite rotamer angles (same strict
   format as `build --rotamers`); unsupported residues/wrong counts fail before
-  mutation.
-- `--stereoisomers FILE` : JSON object mapping canonical 0-based indices in
-  the added/inserted sequence to `"default"` or `"alternate"` for eligible
-  built-in library products (see [Stereoisomers](#stereoisomers)); invalid
-  files, indices or eligibility fail before mutation.
-- `--validate` : opt-in validation of the resulting selected chain in the
-  selected model (off by default). The final chain sequence is inferred from
-  the structure (uncapped tokens, including caps/modified residues and
-  recognized custom/CCD residues) and passed to sequence-aware validation; if
-  inference fails, a note is printed to stderr (`note: sequence identity
-  check skipped ...`) and geometry-only validation runs instead. Errors print
-  the validation summary to stderr, write no output and exit 1; warnings print
-  the summary to stderr and writing continues. Missing or corrupt built-in
-  residue library data needed for inference is not treated as an inference
-  failure: it propagates as a clean data-path error (exit 1, empty stdout, no
-  output created and existing output untouched, input unchanged) and no
-  `sequence identity check skipped` note is printed.
+  mutation. Out-of-range indices report, for example, `rotamers index 3 is
+  out of range for a sequence of length 2 (indices are 0-based input residue
+  indices, not 1-based header/PDB residue numbers; valid indices 0..1)`.
+- `--stereoisomers FILE` : JSON object mapping canonical 0-based input
+  residue index strings for the added/inserted residues (not 1-based PDB
+  residue numbers/header positions) to `"default"` or `"alternate"` for
+  eligible built-in library products (see [Stereoisomers](#stereoisomers));
+  invalid files, indices or eligibility fail before mutation. Out-of-range
+  indices report, for example, `stereoisomers index 3 is out of range for a
+  sequence of length 2 (0-based input residue indices; not 1-based header/PDB
+  residue numbers; valid indices 0..1)`.
+- `--validate` / `--no-validate` : mutually exclusive; validation of the
+  resulting selected chain in the selected model is **on by default**, and
+  `--no-validate` skips it. The final chain sequence is inferred from the
+  structure (uncapped tokens, including caps/modified residues and recognized
+  custom/CCD residues) and passed to sequence-aware validation; if inference
+  fails, a note is printed to stderr (`note: sequence identity check skipped
+  for chain 'A' (model M): could not infer final sequence (...); validating
+  structure geometry only`) and geometry-only validation runs instead.
+  Errors print the validation summary to stderr, write no output/manifest and
+  exit 1; warnings print the summary to stderr and writing continues unless
+  `--fail-on-warnings` is given. In-place updates keep the input untouched on
+  any failure. Missing or corrupt built-in residue library data needed for
+  inference is not treated as an inference failure: it propagates as a clean
+  data-path error (exit 1, no output created and existing output untouched,
+  input unchanged) and no `sequence identity check skipped` note is printed.
+- `--fail-on-warnings` : exit 1 when validation reports warnings (requires
+  validation; combining with `--no-validate` is an error:
+  `--fail-on-warnings requires validation (do not combine with
+  --no-validate)`). Warnings are printed to stderr, no output/manifest is
+  written, an existing output file and the input are left untouched.
+- `--in-place` : explicit safety flag for same-file updates (`-o`/`--output`
+  must name the same file as `-i`/`--input`; using `--in-place` with a
+  different output path is an error: `--in-place requires -o/--output to name
+  the same file as -i/--input`). With validation enabled (the default), an
+  in-place update works without the flag for backward compatibility; with
+  `--no-validate`, an in-place update requires `--in-place`, otherwise the
+  command fails with `in-place update with --no-validate requires --in-place`.
+  Same-file identity is resolved via normalized real paths (for example
+  `./in.pdb` and `dir/../in.pdb` match). The success message appends
+  `, in place` inside the validation parentheses (for example
+  `(validation: 0 error(s), 0 warning(s), in place)` or
+  `(validation: skipped, in place)`), and manifest `in_place` is `true`.
 - `--format {pdb,mmcif}` : explicit output format overriding the output suffix
-  (choices are only `pdb` or `mmcif`; aliases such as `cif` are rejected by
-  argparse).
+  (case-insensitive with surrounding whitespace normalized to lowercase;
+  choices are only `pdb` or `mmcif`, invalid values are argparse exit-2
+  errors).
+- `--dry-run` : run the in-memory extension and validation (so terminal,
+  boundary and validation failures still exit 1 and never write files), then
+  print a deterministic plan to stdout without writing output/manifest,
+  creating parent directories or modifying the input:
+
+  ```
+  Dry run: append
+    action: append
+    input: in.pdb
+    output: out.pdb (pdb)
+    manifest: none
+    model: 0
+    chain: A
+    sequence: A-K (2 residue(s))
+    insert_after: none
+    preserve_oxt: true
+    header_mode: preserve
+    validate: on
+    in_place: false
+  ```
+
+  The first line is `Dry run: append`, `Dry run: prepend` or
+  `Dry run: insert` according to the action; `insert_after` shows the anchor
+  or `none`, `header_mode` is `preserve`/`drop`/`rewrite`, and `validate` is
+  `on`/`off`. Output and manifest parent directories must already exist
+  (dry-run validates them too, without creating anything). `--quiet` still
+  prints the plan; warnings/errors from the in-memory validation are printed
+  to stderr.
+- `-q/--quiet` / `-v/--verbose` / `--version` : `--quiet` suppresses the
+  success message and informational stderr notes (bare-sequence and
+  auto-chain-selection notes) while keeping validation warnings/errors on
+  stderr; `--verbose` prints
+  `verbose: append action=... chain=... model=... format=... validate=...
+  header=... in_place=... output=... manifest=... preserve_oxt=...
+  insert_after=... dry_run=...` to stderr; `-q` and `-v` are mutually
+  exclusive (exit 2); `--version` prints `PCcli 0.2.1` and exits 0.
+- A literal `-` path is rejected for `--input`, `--output`, `--manifest`,
+  `--residue-file`, `--rotamers`, `--stereoisomers` and `--ccd-cache` with
+  exit 1 and `<what> '-' is not supported: provide a file path (stdin/stdout
+  conventions are not implemented)` (for example `--input '-' is not
+  supported: ...`); no file named `-` is created and the input is unchanged.
 - `--preserve-header` / `--no-preserve-header` / `--rewrite-header` : mutually
   exclusive header modes; default is `--preserve-header`. Input metadata is
   read from the input file: from the PDB preamble (`HEADER`, `TITLE`, `REMARK`,
@@ -1567,35 +1997,90 @@ terminal residues use `(CCD key 'ccd:SEP', parent A)`; the N-terminus message
 starts `cannot prepend to N-terminal modified residue ...` and ends `extend a
 chain starting with one`. The output is written atomically (PDB via
 `Bio.PDB.PDBIO`, mmCIF via `MMCIFIO`); output parent directories must exist
-and trailing path separators are rejected. Success is reported on stdout as
-`Appended N residue(s) -> OUTPUT`.
+and trailing path separators are rejected. Success is reported on stdout
+unless `--quiet` is given, using action-specific messages with the model and
+validation status:
 
-Append/insert validation is sequence-aware: the whole selected chain is
-validated before writing using the inferred uncapped sequence and catalog
-(pass `--residue-file` for custom residues; CCD cache/offline flags and
-provider resolution apply; cached CCD PDB names can be recognized from the
-cache without network access). Errors print the validation report summary to
-stderr, no output is written and the exit code is 1; warnings print the
-summary to stderr and writing continues. If sequence inference fails, the
-stderr note is printed and only geometry/atom checks run. Missing or corrupt
-built-in residue library data required to resolve a library/CCD residue
-propagates as a clean data-path error (exit 1, no output created, existing
-output untouched, input unchanged) without the skip note.
+- append: `Appended N residue(s) to chain A (model 0) -> OUTPUT
+  (validation: 0 error(s), 0 warning(s))`;
+- prepend: `Prepended N residue(s) to N-terminus of chain A (model 0) ->
+  OUTPUT (validation: 0 error(s), 0 warning(s))`;
+- insert: `Inserted N residue(s) after residue R of chain A (model 0) ->
+  OUTPUT (validation: 0 error(s), 0 warning(s))`.
+
+With `--no-validate` the status is `validation: skipped`; an in-place update
+adds `, in place` inside the parentheses (for example
+`(validation: 0 error(s), 0 warning(s), in place)`). `--quiet` suppresses
+these messages but not validation warnings/errors on stderr.
+
+An abridged append manifest from
+`PCcli append -i in.pdb -o out.pdb -s A,K --manifest append.json` (the
+`catalog` payload is shortened to `{}` here):
+
+```json
+{
+  "schema_version": 1,
+  "tool_version": "0.2.1",
+  "command": "append",
+  "action": "append",
+  "input": "in.pdb",
+  "output": "out.pdb",
+  "format": "pdb",
+  "model_id": 0,
+  "chain_id": "A",
+  "sequence": ["A", "K"],
+  "input_sequence": "A,K",
+  "residue_count": 2,
+  "insert_after": null,
+  "terminus": "C",
+  "preserve_oxt": true,
+  "header_mode": "preserve",
+  "in_place": false,
+  "catalog": {},
+  "validation": {"ok": true, "errors": 0, "warnings": 0, "issues": []}
+}
+```
+
+Append/insert validation is sequence-aware and **on by default**: the whole
+selected chain is validated before writing using the inferred uncapped
+sequence and catalog (pass `--residue-file` for custom residues; CCD
+cache/offline flags and provider resolution apply; cached CCD PDB names can
+be recognized from the cache without network access). Errors print the
+validation report summary to stderr, no output/manifest is written and the
+exit code is 1; warnings print the summary to stderr and writing continues
+unless `--fail-on-warnings` is given (then exit 1 and no output/manifest
+write; existing output and input remain untouched). `--no-validate` skips
+validation and records manifest `validation: null`. If sequence inference
+fails, the stderr note is printed and only geometry/atom checks run. Missing
+or corrupt built-in residue library data required to resolve a library/CCD
+residue propagates as a clean data-path error (exit 1, no output created,
+existing output untouched, input unchanged) without the skip note.
 
 ### `validate`
 
 ```
-PCcli validate INPUT [-s SEQ] [--residue-file FILE ...] [--json]
-                     [--fail-on-warnings] [--chain A] [--model 0]
+PCcli validate INPUT [-s SEQ] [--residue-file FILE ...]
+                     [--json] [--format {text,json}] [-o FILE]
+                     [--fail-on-warnings] [--chain CHAIN]
+                     [--model INDEX | --model-index INDEX]
                      [--all-models] [--all-chains]
                      [--input-format {pdb,mmcif}]
-                     [--ccd-cache DIR] [--ccd-offline]
+                     [--ccd-cache DIR] [--ccd-offline | --ccd-online]
+                     [-q | -v] [--dry-run] [--version]
 ```
 
 - `INPUT` : positional PDB or mmCIF file to validate. Format is inferred from
   `.pdb`/`.ent` vs `.cif`/`.mmcif`; `--input-format {pdb,mmcif}` overrides
-  the suffix (for arbitrary filenames). Unknown suffixes without
-  `--input-format` are errors.
+  the suffix (case-insensitive with surrounding whitespace stripped; invalid
+  choices are argparse exit-2 errors). Unknown suffixes without
+  `--input-format` are errors whose message includes
+  `(use --input-format pdb|mmcif for other suffixes)`. Input `-` is rejected
+  before format inference or parsing with `input '-' is not supported: provide
+  a file path (stdin/stdout conventions are not implemented)` (exit 1; JSON
+  mode prints the JSON error envelope to stdout; `--input-format` does not
+  bypass the check). The same early `-` rejection applies to `--residue-file`,
+  `--ccd-cache` and `--output` (below) before any catalog loading or file
+  access, and never creates a file named `-`.
 - `-s` / `--sequence` (optional) : expected uncapped sequence in structure
   order (`ACE`/`NME` caps are excluded), using the same unified parser as
   `build` (legacy one-letter string or token list). Built-in aliases are
@@ -1603,22 +2088,118 @@ PCcli validate INPUT [-s SEQ] [--residue-file FILE ...] [--json]
   when their `--residue-file` is supplied. CCD keys (`ccd:<ID>`) are resolved
   through the CCD provider using `--ccd-cache`/`--ccd-offline` (or online
   fetch by default); `ccd:<ID>` must resolve for identity/chirality checks.
-- `--residue-file` (repeatable) : JSON custom-residue files.
-- `--ccd-cache DIR` / `--ccd-offline` : CCD cache/offline options.
-- `--json` : print only a machine-readable JSON object.
-- `--fail-on-warnings` : exit 1 when warnings are present (errors always exit
-  1).
-- `--chain` : single chain to validate (default `A`).
-- `--model` : model index to validate (default `0`).
+  `validate` does not print the build/append bare-sequence note.
+- `--residue-file` (repeatable) : JSON custom-residue files. A literal `-`
+  is rejected with `--residue-file '-' is not supported: provide a file path
+  (stdin/stdout conventions are not implemented)` (exit 1; JSON mode emits the
+  JSON error envelope).
+- `--ccd-cache DIR` / `--ccd-offline` / `--ccd-online` : CCD cache/offline/
+  online options (`--ccd-offline` and `--ccd-online` are mutually exclusive;
+  `--ccd-online` matches the default online behavior, while `--ccd-offline`
+  forbids network access and makes missing cache entries errors). A missing
+  `--ccd-cache` directory is allowed until a CCD lookup needs it; a cache
+  path that exists as a non-directory is rejected as `invalid CCD options:
+  CCD cache path ... is not a directory`. A literal `--ccd-cache -` is always
+  rejected before catalog loading with `--ccd-cache '-' is not supported:
+  provide a file path (stdin/stdout conventions are not implemented)` (exit 1;
+  JSON mode emits the JSON error envelope).
+- `--json` / `--format {text,json}` : report format. `text` is the default
+  human-readable report; `json` is the machine-readable report; both values
+  are case-insensitive with surrounding whitespace stripped. `--json` is an
+  alias for `--format json` (`--json --format json` is accepted). Combining
+  `--json` with `--format text` is a semantic error (exit 1, plain stderr
+  `error: --json cannot be combined with --format text`, no JSON envelope);
+  invalid format choices are argparse exit-2 errors. JSON mode prints only
+  the JSON object to stdout (or writes it to `-o FILE`), with no extra text.
+- `-o` / `--output FILE` : write the validation report (text or JSON
+  according to `--format`/`--json`) atomically to FILE instead of stdout;
+  stdout stays empty. The parent directory must already exist; trailing
+  separators, directory targets and empty paths are rejected. `-o -` is
+  rejected with the standard `--output '-' is not supported: provide a file
+  path (stdin/stdout conventions are not implemented)` (exit 1; JSON mode
+  emits the JSON error envelope), and `-o` naming the same file as the input
+  (path identity) is rejected with `--output path must not be the same as the
+  input path: '<path>'`; the input is never overwritten. Operational errors
+  (missing input, parse/scope/sequence errors, failing `--fail-on-warnings`,
+  JSON mode included) never create the `-o` file; in JSON mode they emit the
+  JSON error envelope to stdout (see below). With `--quiet` and a failed text
+  report written to a file, the report summary is also printed to stderr.
+- `--fail-on-warnings` : exit 1 when warnings are reported (errors always
+  exit 1). In text mode the report is still printed (or written to `-o`); in
+  JSON mode `ok` remains `true` while `passed` becomes `false` and
+  `warnings_as_errors` is `true`.
+- `--chain` : chain to validate. When omitted, a structure with a single
+  chain auto-selects it (including non-`A` chains such as `X`); a multi-chain
+  structure selects `A` and prints
+  `note: structure has N chains (A, B); validating chain 'A' in model M only
+  (use --all-chains to validate all chains, or --chain ID)` to stderr unless
+  `--quiet` (with `--all-models` the wording is `validating chain 'A' across
+  all models only (...)`). If the structure has multiple chains and no `A`,
+  the command fails with `Chain 'A' not found in model M (available chains:
+  [...]); use --chain ID or --all-chains`; an explicit missing chain fails
+  with `Chain 'ID' not found in model M (available chains: [...]); use
+  --chain ID or --all-chains`. `--chain` cannot be combined with
+  `--all-chains` (semantic error, exit 1: `--chain cannot be combined with
+  --all-chains; omit --chain to validate every chain`).
+- `--model` / `--model-index` : 0-based model index to validate (integer >=
+  0; default is model `0` when omitted; `--model-index` is an alias).
+  Negative or non-integer values are argparse errors (exit 2, `model index
+  must be an integer >= 0`). A missing model is a semantic error (exit 1:
+  `Model 5 not found in the structure (available models: [0])`). When the
+  structure has multiple models and neither `--model` nor `--all-models` is
+  given, model `0` is validated and a note is printed to stderr unless
+  `--quiet`: `note: structure has N models; validating model 0 only (use
+  --all-models to validate every model)`. `--model` cannot be combined with
+  `--all-models` (semantic error, exit 1: `--model cannot be combined with
+  --all-models; omit --model to validate every model`).
 - `--all-models` : validate every model in the structure for the selected
   chain (default chain `A`, or use `--chain`; `-s` is allowed). Cannot be
-  combined with `--model` (argparse-independent semantic error, exit 1).
-  Combined with `--all-chains`, validates every chain in every model.
+  combined with `--model` (semantic error, exit 1). Combined with
+  `--all-chains`, validates every chain in every model. When the chain is
+  defaulted to `A` in a multi-chain structure, a stderr note (suppressed by
+  `--quiet`) explains that only chain `A` is validated across all models.
 - `--all-chains` : validate every chain in the selected model (default model
   `0`, or use `--model`) and report inter-chain heavy-atom clashes. Combined
   with `--all-models`, validates every chain in every model and reports
   inter-chain clashes per model. Cannot be combined with `--chain` or
-  `-s/--sequence` (validate individual chains with `--chain` and `-s`).
+  `-s/--sequence` (semantic errors, exit 1: `-s/--sequence cannot be combined
+  with --all-chains; validate individual chains with --chain and -s, or omit
+  -s to validate every chain`). When multiple models exist and `--all-models`
+  is not given, the model-0 note is printed (unless `--quiet`).
+- `--dry-run` : print the resolved validation plan to stdout without running
+  validation or writing `-o`; catalog loading, input parsing and scope
+  resolution still run, so missing/corrupt inputs, invalid scope or invalid
+  sequence/residue-file options still exit 1 (JSON mode emits the JSON error
+  envelope). `--dry-run --json` prints the text plan with `json: true`
+  rather than a JSON report. Plan fields:
+
+  ```
+  Dry run: validate
+    input: peptide.pdb
+    format: pdb
+    model: 0
+    chain: 'A'
+    sequence: none
+    fail_on_warnings: false
+    output: stdout
+    json: false
+  ```
+
+  `model`/`chain` show `all` in the corresponding all-modes; `sequence` shows
+  `none` or the supplied value; `output` shows `stdout` or the `-o` path;
+  `json` reflects `--json`/`--format json`. `--quiet` does not suppress the
+  plan. Output path policy (including `-o -`/input collision/missing parent)
+  is still validated before the plan.
+- `-q/--quiet` : suppress human success/warning stdout and automatic scope
+  notes. On errors or `--fail-on-warnings` (exit 1), the summary is printed to
+  stderr. `--json` output and `-o FILE` reports are still produced; with
+  `--quiet` and a failed text report written to `-o`, the summary is also
+  printed to stderr.
+- `-v/--verbose` : print the effective configuration line to stderr, for
+  example `verbose: validate input=peptide.pdb format=pdb model=0 chain=A
+  sequence=none fail_on_warnings=false output=stdout json=false` (in
+  all-modes `model`/`chain` show `all`). `-q` and `-v` are mutually exclusive
+  (exit 2); `--version` prints `PCcli 0.2.1` and exits 0.
 
 Without `-s`, sequence and chirality are not checked, but standard residues
 and recognized library/custom residues and CCD residues whose PDB name is
@@ -1649,8 +2230,9 @@ required to resolve library-product and CCD PDB names and to validate their
 catalog specs. When it is missing or corrupt, resolution in
 `validate_structure` and `infer_sequence_tokens` propagates
 `FileNotFoundError`/`ValueError` with the data path (and read context), and
-CLI `validate` (also `append --validate`/`--rewrite-header`) exits 1 with
-empty stdout, a concise `error:` message on stderr, no traceback, and no
+CLI `validate` (also `append` default validation/`--validate`/`--rewrite-header`)
+exits 1 with a concise `error:` message on stderr (or, for `validate --json`,
+the JSON error envelope on stdout), no traceback, and no
 output created or existing output modified; the input structure is unchanged
 and no `unsupported_residue` warning or `note: sequence identity check
 skipped ...` is emitted. Standard/cap structures and complete custom
@@ -1717,76 +2299,145 @@ Non-finite atom coordinates (NaN/Infinity) are reported as
 `non_finite_coordinate` errors: affected residues are skipped for geometry,
 chirality and clash warnings, the report is invalid and the exit code is 1.
 
-Human-readable output is printed to stdout. A clean structure prints
-`Validation OK: 0 errors, 0 warnings`; otherwise the report summary is
-printed, for example:
+Human-readable output is printed to stdout (or written to `-o FILE`) and
+always states the validation scope. A clean single-chain/single-model report
+prints `Validation OK: 0 errors, 0 warnings (model 0, chain 'A')` (no trailing
+period). A report with issues prints the scoped summary line first followed
+by the unchanged issue lines, for example:
 
 ```
-Validation: 1 error(s), 0 warning(s).
+Validation: 1 error(s), 0 warning(s) (model 0, chain 'A').
 - [error] sequence_mismatch @ structure: Sequence has 3 residue(s) but the structure has 2 residue(s)
 ```
 
-`--json` prints only this JSON object to stdout:
+Issue lines use `@ residue <n>` or `@ structure` in single-chain mode, and
+add `chain <ID>`/`model <M>` context in the all-modes; inter-chain clash lines
+start `@ interchain model <M>: ...`. The all-mode summaries are:
+
+- `--all-models`: `Validation OK: 0 errors, 0 warnings across N model(s) for
+  chain 'A'.` when clean, or `Validation: E error(s), W warning(s) across N
+  model(s) for chain 'A'.` with issue lines annotated by model/chain;
+- `--all-chains`: `Validation OK: 0 errors, 0 warnings across N chain(s) in
+  model M.` when clean, or `Validation: E error(s), W warning(s) across N
+  chain(s) in model M.` (inter-chain clash lines use `@ interchain model M`);
+- `--all-models --all-chains`: `Validation OK: 0 errors, 0 warnings across N
+  chain(s) and M model(s).` when clean, or `Validation: E error(s), W
+  warning(s) across N chain(s) and M model(s).`.
+
+`--json`/`--format json` prints only a JSON object to stdout (or writes it to
+`-o FILE`). A clean single-chain/single-model report is:
 
 ```json
 {
+  "schema_version": 1,
   "ok": true,
-  "summary": "Validation OK: 0 errors, 0 warnings",
+  "passed": true,
+  "warnings_as_errors": false,
+  "summary": "Validation OK: 0 errors, 0 warnings (model 0, chain 'A')",
   "errors": 0,
   "warnings": 0,
-  "issues": []
+  "issues": [],
+  "model_id": 0,
+  "chain_id": "A"
 }
 ```
 
-`errors` and `warnings` are counts; each `issues` entry has fields `severity`,
-`code`, `residue_id`, `message`, `value` and `expected`; numeric values are
-finite JSON-safe Python floats/ints or `null`. `ok` follows the Python API
-semantics (no errors), so under `--fail-on-warnings` the report may have
-`"ok": true` while the process exits 1 because warnings are present. Exit code
-is 0 for clean or warning-only reports (unless `--fail-on-warnings` is set)
-and 1 for errors or warnings with `--fail-on-warnings`.
+`summary` carries the scoped human-readable report text (for issue reports it
+is multi-line: the summary line followed by the issue lines, matching text
+mode). `errors` and `warnings` are counts. Each single-mode `issues` entry has
+exactly `severity`, `code`, `residue_id`, `message`, `value` and `expected`;
+all-mode aggregate issues additionally carry `chain_id`/`model_id`
+annotations (inter-chain clash issues have `chain_id: null` and `model_id`).
+Numeric values are finite JSON-safe Python floats/ints or `null`. `ok` follows
+the Python API semantics (no errors); `warnings_as_errors` is `true` when
+`--fail-on-warnings` is given; `passed` is `ok and not (warnings_as_errors
+and warnings > 0)`. Thus under `--fail-on-warnings` a warning-only report has
+`"ok": true`, `"passed": false`, `"warnings_as_errors": true` and exits 1.
+Exit code is 0 for clean or warning-only reports (unless `--fail-on-warnings`
+is set) and 1 for errors or warnings with `--fail-on-warnings`.
 
 The `--all-models`/`--all-chains` modes extend the JSON object as follows
-(`--json` still prints only JSON; errors still exit 1):
+(JSON-only output; errors still exit 1):
 
-- `--all-models` (selected chain): payload adds `chain_id` and
+- `--all-models` (selected chain): `model_id` is `null`, `chain_id` is the
+  selected chain, payload adds `model_ids: [0, 1, ...]` and retains
   `models: [{model_id, chain_id, ok, errors, warnings, issues}, ...]`;
   top-level `issues` aggregate every model and are annotated with `chain_id`
-  and `model_id`, and the summary reads `Validation: X error(s), Y warning(s)
-  across N model(s) for chain 'A'.` (or `Validation OK: 0 errors, 0 warnings`
-  when clean).
-- `--all-chains` (selected model): payload adds
-  `chains: [{chain_id, ok, errors, warnings, issues}, ...]`,
-  `interchain_clashes: [...]` (always present, empty when clean) and
-  `model_id`; top-level `issues` aggregate chain issues (annotated
-  `chain_id`) plus inter-chain clash issues (`chain_id: null`, `model_id`),
-  and the summary reads `... across N chain(s) in model M.`. Sequence
-  checking is disabled in this mode (no `-s`).
-- `--all-models --all-chains`: payload adds both decompositions: each
+  and `model_id`.
+- `--all-chains` (selected model): `model_id` is the selected model,
+  `chain_id` is `null`, payload adds `chain_ids: ["A", ...]` and retains
+  `chains: [{chain_id, ok, errors, warnings, issues}, ...]` plus
+  `interchain_clashes: [...]` (always present, empty when clean); top-level
+  `issues` aggregate chain issues (annotated `chain_id`, `model_id`) plus
+  inter-chain clash issues (`chain_id: null`, `model_id`). Sequence checking
+  is disabled in this mode (no `-s`).
+- `--all-models --all-chains`: `model_id` and `chain_id` are `null`; payload
+  adds both `model_ids` and `chain_ids` and retains both decompositions: each
   `chains[i]` entry has a `models` list of per-model
-  `{model_id, ok, errors, warnings, issues}` entries (its `issues` annotated
-  with `model_id`), each `models[i]` entry has a `chains` list of per-chain
-  `{chain_id, ok, errors, warnings, issues}` entries (its `issues` annotated
-  with `chain_id`), top-level `issues` are annotated with `chain_id` and
+  `{model_id, ok, errors, warnings, issues}` entries (issues annotated with
+  `model_id`), each `models[i]` entry has a `chains` list of per-chain
+  `{chain_id, ok, errors, warnings, issues}` entries (issues annotated with
+  `chain_id`), top-level `issues` are annotated with `chain_id` and
   `model_id`, and `interchain_clashes` entries carry `chain_id: null` and
-  `model_id`. The summary reads `... across N chain(s) and M model(s).`.
+  `model_id`.
+
+Operational errors in JSON mode (missing/unreadable input, parse/format
+errors, missing chain/model, invalid sequence/residue-file, invalid output
+path, scope/conflict errors, etc.) emit a JSON error envelope to stdout and
+exit 1, with empty stderr and no `-o` file created:
+
+```json
+{
+  "schema_version": 1,
+  "ok": false,
+  "passed": false,
+  "warnings_as_errors": false,
+  "summary": "error: input PDB file not found: 'missing.pdb'",
+  "errors": 1,
+  "warnings": 0,
+  "issues": [
+    {
+      "severity": "error",
+      "code": "cli_error",
+      "residue_id": null,
+      "message": "input PDB file not found: 'missing.pdb'",
+      "value": null,
+      "expected": null
+    }
+  ],
+  "model_id": null,
+  "chain_id": null,
+  "error": "input PDB file not found: 'missing.pdb'"
+}
+```
+
+`error` is the plain error message (also messages the single `cli_error`
+issue); `summary` is `"error: <message>"`. `warnings_as_errors` reflects
+`--fail-on-warnings`. Argparse/usage errors remain plain stderr exit-2 errors
+even with `--json` (for example invalid `--format` choices or `--model -1`),
+and the `--json --format text` conflict is a plain stderr `error:` exit-1
+error rather than an envelope. A JSON envelope is not written to `-o`; `-o`
+is used only for normal validation reports.
 
 The option conflicts above (`--all-chains` with `--chain` or `-s`,
 `--all-models` with `--model`) are semantic errors (exit 1). Without those
-flags, `validate` checks only the selected `--chain`/`--model` (default
-`A`/model `0`). Build commands validate separately: `chains` builds validate
-every chain in every model (and inter-chain clashes), single-chain
-`--models > 1` builds validate chain `A` in every model, and the manifest
-records those payloads (see Validation before writing and Manifest).
+flags, `validate` checks only the selected `--chain`/`--model` (auto-selected
+single chain, otherwise `A`, and model `0`). Build commands validate
+separately: `chains` builds validate every chain in every model (and
+inter-chain clashes), single-chain `--models > 1` builds validate the built
+chain in every model, and the manifest records those payloads (see Validation
+before writing and Manifest).
 
 ### `list`
 
 ```
 PCcli list [--parent KEY] [--method METHOD] [--search TEXT]
-           [--format {table,json,csv}] [--residue-file FILE ...]
-           [--ccd-cache DIR] [--ccd-offline]
+           [--output-format {table,json,csv}] [--format {table,json,csv}]
+           [--json] [--residue-file FILE ...]
+           [--ccd-cache DIR] [--ccd-offline | --ccd-online]
            [--include-ccd | --ccd] [--include-unsupported-ccd]
            [--source {all,builtin,custom,ccd}]
+           [-q | -v] [--version]
 ```
 
 - With no filters and the default `table` format, `PCcli list` prints a compact
@@ -1808,17 +2459,30 @@ PCcli list [--parent KEY] [--method METHOD] [--search TEXT]
   `alias-><standard>` rather than `standard_alias`; `standard_alias` appears
   only in provenance metadata, the CSV `provenance_mode` column and search
   text. No matches prints `No matching residues.` and exits 0.
-- `--format json` prints only a JSON list (all entries when no filters are
-  given; with `--include-ccd`, cached CCD entries are included); custom
-  entries include `"source": "custom"`.
-- `--format csv` prints only CSV with header
+- `--output-format {table,json,csv}` selects the output format (default
+  `table`; case-insensitive with surrounding whitespace normalized to
+  lowercase); `--format` is retained as an alias. `--json` is a shortcut for
+  `--output-format json`; combining `--json` with `--format table` or
+  `--format csv` is a semantic error (exit 1, `error: --json cannot be
+  combined with --format table` / `... csv`), while `--json --format json`
+  is accepted. Invalid choices are argparse exit-2 errors. Human `table`
+  output with no filters remains the compact overview described above; JSON
+  and CSV output always lists all matching entries, including the full
+  built-in library when no filters are given (plus loaded custom entries and,
+  with `--include-ccd`, cached CCD entries). Every JSON entry includes
+  `"source"` (`builtin`, `custom` or `ccd`), and CCD entries retain their
+  extra fields.
+- `--format csv` (or `--output-format csv`) prints only CSV with header
   `key,pdb_name,parent,chirality,method,site,equivalent_to,source,provenance_mode`;
   `source` is `builtin`, `custom` or `ccd` (and `provenance_mode` is `ccd` for
   CCD entries). With no filters, JSON and CSV include all listed entries
   (including loaded custom entries and, with `--include-ccd`, cached CCD
   entries).
 - `--residue-file` (repeatable) includes custom residue entries in the
-  listing/search.
+  listing/search. A literal `-` is always rejected before catalog loading with
+  `--residue-file '-' is not supported: provide a file path (stdin/stdout
+  conventions are not implemented)` (exit 1, no file read and no file named `-`
+  created).
 - `--include-ccd` (alias `--ccd`) includes cached/resolved CCD components from
   the configured CCD cache (or resolved in memory) in the listing. Cached
   components are lazily parsed/verified; malformed or unsupported cached CIFs
@@ -1831,29 +2495,80 @@ PCcli list [--parent KEY] [--method METHOD] [--search TEXT]
   `atom_count`, `atom_names`, `rotamer_count`, `rotamer_dihedrals`,
   `cache_path` and `chem_comp_metadata` (parsed metadata summary, no
   protonation/charge model). `list` never fetches missing CCD entries from the
-  network; `--ccd-cache`/`--ccd-offline` configure the cache/provider used.
+  network; `--ccd-cache`/`--ccd-offline`/`--ccd-online` configure the
+  cache/provider used. `--ccd-offline` and `--ccd-online` are accepted for
+  consistency with other commands but are effectively no-ops for listing:
+  `list` never accesses the network and never fetches missing entries (an
+  offline provider still records its offline flag in CCD provenance, while
+  the listed cached entries are the same).
+- CCD cache path rules when CCD listing is requested (`--include-ccd`,
+  `--include-unsupported-ccd` or `--source ccd`): an explicit `--ccd-cache`
+  directory that does not exist fails with
+  `CCD cache directory does not exist: '<path>'` (exit 1, directory is not
+  created); an explicit path that exists but is not a directory fails with
+  `CCD cache path is not a directory: '<path>'`. A literal `--ccd-cache -` is
+  always rejected with `--ccd-cache '-' is not supported: provide a file path
+  (stdin/stdout conventions are not implemented)` (exit 1), regardless of
+  whether CCD listing is requested, before any catalog or network access.
+  When the default cache directory is
+  used and does not exist, `--include-ccd` prints
+  `note: CCD cache directory '<dir>' does not exist; no CCD entries listed`
+  to stderr (suppressed by `--quiet`) and does not create the directory; an
+  existing (even empty) cache directory suppresses the note. Without CCD
+  listing flags, `list` output is unchanged and a missing `--ccd-cache`
+  directory is accepted as provider configuration (an existing non-directory
+  cache path still fails in catalog construction with `invalid CCD options:
+  CCD cache path ... is not a directory`), but a literal `-` for `--ccd-cache`
+  or `--residue-file` is still always rejected with the standard message
+  above.
+- `--quiet` suppresses the missing-default-CCD-cache note but not the listing
+  output itself; `--verbose` prints `verbose: list format=<table|json|csv>`
+  to stderr; `-q` and `-v` are mutually exclusive (exit 2); `--version`
+  prints `PCcli 0.2.1` and exits 0.
 - `--source {all,builtin,custom,ccd}` filters by source; `--source ccd`
   implies `--include-ccd`, `--source all` is the default and `--source
   builtin`/`custom` list only that source. Without `--include-ccd` (and
   without `--source ccd`), `list` output is unchanged even when CCD flags are
-  supplied.
+  supplied. `--source` values are lowercase choices (uppercase values are
+  argparse exit-2 errors). Corrupt or missing built-in residue library data
+  propagation is unchanged from earlier behavior (reported as a clean
+  `error:` exit-1 message with path context).
 
 Table and CSV display fields replace control characters with spaces.
 
 ### `show`
 
 ```
-PCcli show KEY [--json] [--residue-file FILE ...]
-           [--ccd-cache DIR] [--ccd-offline]
+PCcli show KEY [--json] [--format {text,json}] [--residue-file FILE ...]
+           [--ccd-cache DIR] [--ccd-offline | --ccd-online]
+           [-q | -v] [--version]
 ```
 
 `KEY` may be a standard one-letter key (e.g. `A`; `ACE` and `NME` also resolve
 as standard keys), a built-in library key (`S:phosphorylation`), an alias
 (`N:deamidation`) or a custom key (`custom:MYRES`) loaded with
 `--residue-file`, or a CCD key `ccd:<ID>` resolved with
-`--ccd-cache`/`--ccd-offline` (or online fetch by default). CCD component IDs
-are normalized uppercase (`ccd:sep` → `ccd:SEP`); empty/invalid IDs,
-PDB-name collisions and missing offline cache entries are concise errors.
+`--ccd-cache`/`--ccd-offline` (or online fetch by default; `--ccd-online`
+matches the default online behavior and is mutually exclusive with
+`--ccd-offline`). CCD component IDs are normalized uppercase (`ccd:sep` →
+`ccd:SEP`); empty/invalid IDs, PDB-name collisions and missing offline cache
+entries are concise errors (offline missing cache wording is documented under
+CCD residues). `--format {text,json}` selects human-readable text (default)
+or JSON output (case-insensitive with surrounding whitespace normalized to
+lowercase); `--json` is an alias for `--format json`, `--json --format json`
+is accepted, and `--json --format text` is a semantic error (exit 1, plain
+stderr `error: --json cannot be combined with --format text`, no JSON error
+envelope). Invalid `--format` values are argparse exit-2 errors. `--quiet`
+and `--verbose` are accepted as global flags; `show` has no extra verbose
+line and its primary output is not suppressed by `--quiet`. `--version`
+prints `PCcli 0.2.1` and exits 0. A literal `-` is not accepted as a
+`--residue-file` (it fails with `--residue-file '-' is not supported: provide
+a file path (stdin/stdout conventions are not implemented)`, exit 1), and
+`--ccd-cache -` is rejected with `--ccd-cache '-' is not supported: provide a
+file path (stdin/stdout conventions are not implemented)` (exit 1), regardless
+of the key being shown and before any catalog/file/network access. The
+positional `KEY` is a residue key, not a path: `show -` reports an unknown
+residue key rather than reading stdin (there is no stdin/stdout convention).
 Human-readable output prints labelled fields:
 
 - standard keys: `Key`, `Type`, `PDB name`, `Chirality`, and `Rotamers` (for
@@ -1878,7 +2593,8 @@ its rotamers are parent-mapped), while `PCcli show ccd:SEP` shows
 has `Rotamers   : 6 (parent)`, and `PCcli show ccd:HYP` has
 `Rotamers   : 0 (none)`.
 Human output replaces control characters in displayed fields with spaces.
-With `--json`, only the machine-readable JSON object is printed:
+With `--json` or `--format json`, only the machine-readable JSON object is
+printed:
 
 - standard: exact keys `key`, `kind` (`"standard"`), `pdb_name`, `chirality`,
   `rotamer_count`, `rotamer_source` (`"standard"` when count > 0, else
@@ -1923,11 +2639,36 @@ Unknown keys exit 1 with a concise message and suggestions, for example:
 error: unknown residue key 'S:phosphorilation'; did you mean 'S:phosphorylation'? (other close matches: 's:phosphorylation', 'C:phosphorylation')
 ```
 
+Three-letter bare names are residue names rather than `show` keys, and the
+error message explains the expected spelling:
+
+- `PCcli show SEP` reports `error: unknown residue key 'SEP' (did you mean
+  'ccd:SEP'?; bare three-letter names are residue names, not show keys; for a
+  CCD component use 'ccd:<ID>')`;
+- `PCcli show ALA` (or lower/mixed case `ala`) suggests the standard
+  one-letter key and the CCD alias, echoing the supplied key and using the
+  uppercase CCD ID: `error: unknown residue key '<KEY>'; for the standard
+  residue use its one-letter key 'A', or for a CCD component use
+  'ccd:ALA'`;
+- `PCcli show ZZZ` reports `error: unknown residue key 'ZZZ' (did you mean
+  'ccd:ZZZ'?; bare three-letter names are residue names, not show keys; for a
+  CCD component use 'ccd:<ID>')`;
+- existing library/alias/custom suggestions are preserved (for example
+  `show S:phosphorilation` suggests `S:phosphorylation` without a bare-
+  three-letter hint).
+
 An unknown `custom:<ID>` key includes a hint to supply `--residue-file`; a
-`ccd:<ID>` error includes CCD cache/offline guidance. If the built-in
-residue library data file is missing or corrupt, `show` reports that library
-data error (with path/read context) for any key instead of misreporting it as
-an unknown key; when the library is readable, genuine unknown keys keep the
+`ccd:<ID>` error includes CCD cache/offline guidance (for example an offline
+missing cache entry reports `error: invalid residue key 'ccd:SEP': CCD
+component 'SEP' CIF not found in cache at <cache>/SEP.cif and offline mode
+forbids network access. Place SEP.cif in <cache> or enable network access
+(CLI: omit --ccd-offline; API: offline=False) to fetch
+https://files.rcsb.org/ligands/view/SEP.cif.`). In JSON mode, unknown-key and
+other operational errors still print a plain `error:` message to stderr with
+exit 1 and empty stdout (no JSON error envelope). If the built-in residue
+library data file is missing or corrupt, `show` reports that library data
+error (with path/read context) for any key instead of misreporting it as an
+unknown key; when the library is readable, genuine unknown keys keep the
 unknown-key wording, suggestions and custom-residue hint.
 
 ### Custom residue files (`--residue-file`)
@@ -2135,9 +2876,21 @@ fallback geometry:
   regular file (not a directory) is rejected cleanly by `CCDProvider` and
   CLI commands with a `ValueError`/`error:` naming the path and saying it is
   not a directory; a missing cache directory is allowed and created only on
-  a successful fetch. With `offline=True` no network request is made; a
-  missing cache file raises `FileNotFoundError` with the component ID, cache
-  path and a hint. There is no silent fallback between network and cache.
+  a successful fetch. An offline provider (`offline=True` in the API or
+  `--ccd-offline` in the CLI) never requests the network; a missing cache
+  file raises `FileNotFoundError` with the component ID, cache path, the
+  offline policy, the exact place to put the CIF and CLI/API guidance to
+  enable network access instead:
+  `CCD component 'SEP' CIF not found in cache at <cache>/SEP.cif and offline
+  mode forbids network access. Place SEP.cif in <cache> or enable network
+  access (CLI: omit --ccd-offline; API: offline=False) to fetch
+  https://files.rcsb.org/ligands/view/SEP.cif.` There is no silent fallback
+  between network and cache. Requesting an explicit `ccd:<ID>` key through a
+  catalog that has no configured CCD provider raises a `ValueError` with
+  CLI/API guidance:
+  `CCD residue key 'ccd:SEP' requires a configured CCD provider (CLI: pass
+  --ccd-cache DIR, and omit --ccd-offline to allow fetching; API:
+  configure ResidueCatalog(ccd_provider=CCDProvider(...))).`
   For cache hits, `retrieved_at`/`retrieved_date` are the cached CIF file
   modification time in UTC with `retrieved_at_source: "cache_file_mtime"`;
   newly fetched components use the actual fetch time with
@@ -2267,10 +3020,15 @@ fallback geometry:
   `cached_count`, `cached_ids`, `resolved_count`, `resolved_ids`,
   `resolved_keys`, `resolved` (per-key metadata including `rotamer_count`,
   `rotamer_dihedrals`, `provenance`, `chem_comp_metadata`) and `notes`.
-  `PCcli` supplies `--ccd-cache DIR`/`--ccd-offline` on `build`, `append`,
-  `validate`, `list` and `show`; specs accept `ccd_cache`/`ccd_offline`; CLI
-  `--ccd-cache` overrides the spec and `--ccd-offline` can only enable
-  offline mode. Build/append emit `USER  Map` entries such as
+  `PCcli` supplies `--ccd-cache DIR`/`--ccd-offline`/`--ccd-online` on
+  `build`, `append`, `validate`, `list` and `show`; specs accept
+  `ccd_cache`/`ccd_offline`; CLI `--ccd-cache` overrides the spec, and on
+  `build` `--ccd-online` overrides spec `"ccd_offline": true` while
+  `--ccd-offline` forces offline resolution (`--ccd-offline` and
+  `--ccd-online` are mutually exclusive). `list` accepts both flags as
+  compatibility no-ops (it never networks); `validate`/`show` default to
+  online and `--ccd-online` matches that default. Build/append emit
+  `USER  Map` entries such as
   `2=ccd:SEP(SEP,parent=A,method=ccd)` and manifest entries with
   `kind: "ccd"`. `validate` resolves explicit `ccd:<ID>` keys in `-s`
   (cache/offline/network), and without `-s` still auto-recognizes **cached**
@@ -2278,8 +3036,9 @@ fallback geometry:
   unknown non-standard PDB name produces an `unsupported_residue` warning and
   is skipped. Supplying a sequence that omits an unresolved residue can
   therefore length-match the remaining recognized residues with only that
-  warning, not `sequence_mismatch`; `append --validate` and
-  `append --rewrite-header` use the same cached CCD inference.
+  warning, not `sequence_mismatch`; `append` (validation on by default, or
+  `--validate`) and `append --rewrite-header` use the same cached CCD
+  inference.
 
 ```python
 from PeptideConstructor import (
@@ -2299,8 +3058,8 @@ report = validate_structure(
 ```
 
 The example assumes `ccd_cache/SEP.cif` already exists (copy it from
-`tests/ccd_fixtures/` or omit `offline=True` to allow a one-time fetch);
-`offline=True` never makes a network request. With a provider configured,
+`tests/ccd_fixtures/`, or use an online provider to allow a one-time fetch);
+an offline provider never makes a network request. With a provider configured,
 `validate_structure(built, catalog=catalog)` without `sequence=` also
 recognizes the cached `SEP` PDB name offline.
 
@@ -2311,40 +3070,117 @@ without network access.
 
 ### Exit codes
 
-- `0` : success (including `PCcli`, `PCcli --help`, `PCcli --version` and
-  warning-only validation).
-- `1` : input, parse, resolution, I/O or validation failure. Expected CLI
-  errors print a concise `error: ...` message to stderr with no traceback.
-  Validation failures print the report instead: `PCcli validate` prints the
-  report to stdout (or JSON with `--json`), while `build` and
-  `append --validate` print the summary to stderr; all exit 1. Semantic errors
-  such as `--spec` with `-s`, bad tokens, rotamers with chains/unknown
-  residues/wrong counts, stereoisomer file/eligibility errors, chemistry
-  spec/flag/scope errors and missing RDKit, `chemistry.max_iters` or
-  `--max-iters` above `1000000`, `spacing`/offset beyond `1000000`, PDB
-  coordinate-serialization overflow (exit 1 with no output/manifest and
-  existing output untouched), malformed/coordinate-less PDB parse errors,
-  strict-UTF-8 header/input errors, missing/corrupt built-in residue library
-  data errors in validation/inference/append (clean `error:` with `DATA_PATH`
-  context; no output written and existing output/input untouched),
-  CCD resolution/offline/collision/cache path errors,
-  spec/rotamers/stereoisomers/chemistry strict-JSON errors,
-  format-inference errors, path collisions, empty `--search` text,
-  `--all-chains` with `-s`/`--chain`, `--all-models` with `--model`,
-  `--insert-after` conflicts/not-found/ambiguous/C-terminal/boundary errors,
-  negative `--model`, and `--rewrite-header` inference failures (including
-  any un-inferable polymer chain in a multi-chain rewrite) also exit 1.
-- `2` : argparse usage errors, including unknown options, missing required
-  arguments (`append` requires `-i`, `-o`, `-s`; `validate` requires `INPUT`;
-  `show` requires `KEY`), invalid `--cap`/`--format`/`--terminus`/
-  `--input-format`/`--layout`/`--source`/`--optimize` choices, invalid
-  `--models`/`--model`/`--insert-after` integer values, non-numeric or `< 1`
-  `--max-iters` values, non-finite/negative `--spacing` values, and mutually
-  exclusive `--preserve-oxt`/`--no-preserve-oxt` or
-  `--preserve-header`/`--no-preserve-header`/`--rewrite-header` flags.
+The root help, every subcommand help and `PCcli` error handling use the
+convention: **0 success; 1 runtime/data/validation failure; 2 usage/argument
+error; `--fail-on-warnings` exits 1 on warnings**.
+
+- `0` : success, including `PCcli` (no arguments), `PCcli --help`,
+  `PCcli -h`, `PCcli help [COMMAND]`, `--version` (global, per-subcommand,
+  `help --version`, legacy), `list`, `show`, successful `build`/`append`
+  (including dry-run when validation would not block writing), clean
+  `validate`, and warning-only `validate` without `--fail-on-warnings`.
+  Validation warning-only `validate --json` still exits 0 with `"passed":
+  true` unless `--fail-on-warnings` is given.
+- `1` : runtime, data, semantic or validation failure. Expected CLI errors
+  print a concise `error: ...` message to stderr with no traceback. Validation
+  failures print the report: `validate` prints its text report to stdout (or
+  to `-o FILE`, or JSON with `--format json`/`--json`) or, under `--quiet` on
+  error/fail-on-warnings, the summary to stderr; `build` and `append` print
+  the validation summary to stderr and write no output/manifest (existing
+  files and the append input stay untouched). In `validate` JSON mode,
+  operational errors emit the JSON error envelope to stdout with empty stderr
+  and exit 1 (no `-o` file); `--json --format text` conflicts instead exit 1
+  with a plain stderr `error:`; `list`/`show` `--json` conflicts are plain
+  stderr `error:` exit-1 errors as well. Other exit-1 cases include:
+  `--spec` with `-s`, bad tokens, `--chain-id` invalid or combined with a
+  `chains` spec, `--fail-on-warnings` with `--no-validate`/spec
+  `"validate": false`, `--in-place` rule violations, `--insert-after`
+  conflicts/not-found/ambiguous/C-terminal/boundary errors, rotamers with
+  chains/unknown residues/wrong counts/out-of-range indices, stereoisomer
+  file/eligibility/index errors, chemistry spec/flag/scope errors and missing
+  RDKit, `chemistry.max_iters` or `--max-iters` above `1000000`, `spacing`/
+  offset beyond `1000000`, final coordinate-bound and PDB
+  coordinate-serialization overflow (no output/manifest, existing output
+  untouched), malformed/coordinate-less PDB parse errors, strict-UTF-8
+  header/input errors, missing/corrupt built-in residue library data errors
+  in validation/inference/append (clean `error:` with `DATA_PATH` context; no
+  output written and existing output/input untouched), CCD
+  resolution/offline/collision/cache-path errors, spec/rotamers/
+  stereoisomers/chemistry strict-JSON errors, format-inference errors
+  (unknown input suffix without `--input-format`), path collisions, empty
+  `--search` text, `--all-chains` with `-s`/`--chain`, `--all-models` with
+  `--model`, missing chain/model (`Chain 'B' not found...`, `Model 5 not
+  found...`), `--json` combined with `--format text` (`validate`/`show`) or
+  `--format table`/`csv` (`list`), list explicit `--ccd-cache` errors when
+  CCD listing is requested, `--rewrite-header` inference failures, and
+  build/append `--dry-run` when validation reports errors (or warnings with
+  `--fail-on-warnings`). Literal `-` path errors also exit 1 and use the same
+  standard message across all commands:
+  `<what> '-' is not supported: provide a file path (stdin/stdout conventions
+  are not implemented)`. The `<what>` labels are `--output`, `--manifest`,
+  `--spec`, `--residue-file`, `--rotamers`, `--stereoisomers` and
+  `--ccd-cache` for `build` (plus `spec 'output'`, `spec 'manifest'`,
+  `spec 'residue_files[0]'` and `spec 'ccd_cache'` when the dash comes from a
+  spec); `--input`, `--output`, `--manifest`, `--residue-file`, `--rotamers`,
+  `--stereoisomers` and `--ccd-cache` for `append`; `input`,
+  `--residue-file`, `--ccd-cache` and `--output` for `validate`; and
+  `--residue-file` and `--ccd-cache` for `list` and `show`. `validate` checks
+  all dash paths before parsing input (so `--input-format` does not bypass
+  it); its JSON mode emits the JSON error envelope to stdout (empty stderr)
+  and its text mode prints `error: ...` to stderr. `list` and `show` reject
+  dash `--residue-file`/`--ccd-cache` values always (even without CCD listing
+  flags), with plain stderr `error: ...` and exit 1. No command creates a file
+  named `-`, and positional `show -` is an unknown residue key (not stdin).
+- `2` : usage/argument (argparse) errors, including unknown options (reported
+  with subcommand usage and optional suggestion, before missing-required
+  checks), unknown subcommands (`PCcli: error: unknown command '...'` with a
+  suggestion or supported-command list), `help UNKNOWN`/extra `help`
+  arguments, missing required arguments (`append` requires `-i`, `-o`, `-s`;
+  `validate` requires `INPUT`; `show` requires `KEY`), rejected abbreviations
+  such as `--model` on `build` or `--seq`/`--no-valid`/`--j`, invalid
+  `--cap`/`--format`/`--terminus`/`--input-format`/`--layout`/`--source`/
+  `--optimize` choices, invalid `--models`/`--model`/`--model-index`/
+  `--insert-after` integer values (including negative model indices, reported
+  as `model index must be an integer >= 0`), non-numeric or `< 1`
+  `--max-iters` values, non-finite/negative `--spacing` values, mutually
+  exclusive `--validate`/`--no-validate`, `--ccd-offline`/`--ccd-online`,
+  `--preserve-oxt`/`--no-preserve-oxt`, header-mode flags,
+  `--quiet`/`--verbose` conflicts, and `--dry-run` with `list`/`show`
+  (`PCcli list: error: --dry-run is not supported for 'list'`). `--help` and
+  `--version` still exit 0 when combined with an unknown option (for example
+  `PCcli append --bogus --help`).
 
 ### CLI limitations
 
+- CLI argument parsing intentionally has no option abbreviations and no
+  stdin/stdout (`-`) conventions. Only documented full names/aliases work;
+  unknown options, unknown commands and invalid choices exit 2 (unknown
+  commands/options include a suggestion when available). Literal `-` is not a
+  supported path anywhere; all commands reject it for their path inputs with
+  the uniform `<what> '-' is not supported: provide a file path (stdin/stdout
+  conventions are not implemented)` message (exit 1; `validate` JSON mode uses
+  its JSON error envelope), before reading or creating any file. `show -`
+  treats `-` as a residue key (unknown key), not stdin. `build` prints a
+  non-fatal `note: --layout/--spacing have no effect for a single-chain build (they position multiple chains relative to each other)` to stderr when
+  exactly one chain is built with non-default effective `layout`/`spacing`
+  (from CLI flags or spec fields); the note is suppressed by `--quiet`, is
+  still printed during `--dry-run` unless `--quiet`, follows the `--verbose`
+  line when both apply, and is never printed for multi-chain builds or default
+  values. `--dry-run` is not supported by `list`/`show`; `--quiet` suppresses
+  informational output/notes (including the single-chain layout/spacing note)
+  but never dry-run plans, validation warnings/errors, primary list/show
+  output or validate JSON/`-o` output;
+  `show` accepts `-q/-v` without extra output, and `list --verbose` only
+  prints `verbose: list format=...`. `validate` JSON operational errors use a
+  JSON envelope on stdout, whereas `show --json`/`list --json` errors,
+  `--json --format text` (`validate`/`show`) conflicts and all argparse
+  errors remain stderr messages. `append`/`build` output+manifest pair
+  preparation makes both temp files before either replacement, but the final
+  two `os.replace` calls are not one atomic swap across both paths (if the
+  second replacement fails, the output may already be new while the manifest
+  is not). Shell completion scripts are optional; bash completion is tested,
+  while zsh completion could not be runtime-tested here (zsh is not
+  installed).
 - CCD support covers only the strict peptide-like subset (chiral `CA`,
   connected heavy atoms, ideal coordinates, backbone `N`/`CA`/`C`/`O` and
   bonds); `OXT`/hydrogens are skipped and recorded, achiral components such
@@ -2355,7 +3191,8 @@ without network access.
   `list` enumerates cached/resolved CCD components only with
   `--include-ccd`/`--source ccd`/`--include-unsupported-ccd` and never fetches
   missing entries; `spec_for_pdb_name` lazily recognizes cached CIFs but never
-  fetches the network. `validate` (and append `--validate`/`--rewrite-header`)
+  fetches the network. `validate` and `append` (default validation or
+  `--validate`; also `--rewrite-header`)
   auto-recognizes cached CCD PDB names offline when a cache/provider is
   configured; uncached unknown non-standard PDB names produce
   `unsupported_residue`, and an expected sequence omitting such an unresolved
@@ -2386,6 +3223,15 @@ without network access.
   against `tests/ccd_fixtures/`.
 - Rotamers are strict: finite real numbers, canonical index keys, exact
   expected counts, and no legacy short-list fallback in the high-level API.
+  Out-of-range rotamer/stereoisomer indices report the index base explicitly
+  (for example `rotamers index 5 is out of range for a sequence of length 2
+  (indices are 0-based input residue indices, not 1-based header/PDB residue
+  numbers; valid indices 0..1)` and `stereoisomers index 5 is out of range
+  for a sequence of length 2 (0-based input residue indices; not 1-based
+  header/PDB residue numbers; valid indices 0..1)`; an empty sequence reports
+  `no valid residue indices`). Rotamer/stereoisomer input mappings use
+  0-based input/added/inserted residue indices (not 1-based PDB residue
+  numbers or header positions).
   Standard residues and aliases delegate to `Geometry.inputRotamers`, which
   validates all supplied values (including extra trailing values) as finite
   real numbers atomically (`<Class>.inputRotamers: <attr> must be a finite
@@ -2440,7 +3286,8 @@ without network access.
   consistently in schema and loader; the schema pairs every strict anchored
   pattern with the newline guard and adds `maxLength` only to bounded fields
   (`pdb_name` 3, `parent` 1 including chirality-conditional patterns,
-  atom/ref/rotamer-dihedral names 4, and `chain_id` 1 in job specs/manifests),
+  atom/ref/rotamer-dihedral names 4, and `chain_id` 1 in job specs/build
+  manifests/append manifests),
   while unbounded strict patterns (`custom_id`/`key`, residue-ID mapping keys,
   `method`, `site`, rotamer/stereoisomer mapping keys) have the guard only and
   no `maxLength`; `chirality` is an exact `L`/`D` enum.
@@ -2495,14 +3342,22 @@ without network access.
   finite coordinates `<= 1000000` that fit float32.
 - Builds validate all models and chains: `chains` builds validate every chain
   in every model and check inter-chain clashes per model; single-chain builds
-  with `--models > 1` validate chain `A` in every model. `append --validate`
-  validates only the selected model/chain with the inferred sequence
-  (falling back to geometry-only with a stderr note if inference fails).
-  Standalone `validate` modes are as documented (`--all-models`,
-  `--all-chains`, inter-chain clashes; JSON/manifest payload shapes).
-- Build output and manifest are each written atomically, but not as a single
-  transaction across both files: if the manifest write fails after the output
-  is written, the output may remain.
+  with `--models > 1` validate the built chain (default `A`, or `--chain-id`)
+  in every model; a non-`A` single-model `--chain-id` validates that chain.
+  `append` validates by default (only the selected model/chain, using the
+  inferred sequence, falling back to geometry-only with a stderr note if
+  inference fails); `--no-validate` skips validation, and `--fail-on-warnings`
+  makes warnings fail without writing. Standalone `validate` modes are as
+  documented (`--all-models`, `--all-chains`, inter-chain clashes; JSON
+  payload/error-envelope shapes). `manifest.schema.json` allows legacy
+  single-chain manifests without `chain_id`/`position_base`; current builds
+  always emit them.
+- Build/append output and manifest are each written atomically, and both
+  temporary files are prepared before either target is replaced (a manifest
+  preparation failure leaves no output and keeps existing files). The final
+  two `os.replace` calls are not one atomic swap across both paths: if the
+  second replacement fails after the first succeeds, the output may already
+  be updated while the manifest is not.
 - If the built-in residue library data file is missing or corrupt,
   all catalog-backed lookups and listings (`resolve_key`, `geometry_for_key`,
   `pdb_name_for_key`, `chirality_for_key`, `get_residue_spec`,
@@ -2511,13 +3366,14 @@ without network access.
   `list_modified_residues`), delta-mode custom residue loading, and
   library/CCD/PDB-name resolution in `infer_sequence_tokens`,
   `validate_structure`, CLI `validate`, `append --rewrite-header` and
-  `append --validate` propagate the missing/corrupt library error with
+  `append` validation propagate the missing/corrupt library error with
   data-path context instead of masking it as an unknown/unsupported residue
   or a skipped sequence check. CLI `build`, `validate`, `show`,
-  `append --rewrite-header` and `append --validate` report these as clean
+  `append --rewrite-header` and `append` validation report these as clean
   `error: ...` exit-1 messages with path/read context and no traceback;
   `validate`/`append` write no output (existing output and input stay
-  untouched) and print no `note: sequence identity check skipped ...`;
+  untouched; `validate --json` emits its JSON error envelope on stdout) and
+  print no `note: sequence identity check skipped ...`;
   `show` no longer misreports them as unknown keys. Genuine unknown keys with
   a readable library keep unknown-key wording, suggestions and the
   custom-residue hint. Standard/cap structures, complete custom residue files
@@ -2584,7 +3440,8 @@ per-schema notes in
 | --- | --- | --- |
 | [`job_spec.schema.json`](PeptideConstructor/schemas/job_spec.schema.json) | `schema_version` 1 build job spec | `PCcli build --spec`, `PeptideConstructor.cli.spec.load_spec` |
 | [`custom_residues.schema.json`](PeptideConstructor/schemas/custom_residues.schema.json) | `schema_version` 1 custom residue file | `--residue-file`, `ResidueCatalog.from_files`, `load_custom_residues` |
-| [`manifest.schema.json`](PeptideConstructor/schemas/manifest.schema.json) | build manifest (single-chain and multi-chain, multi-model, stereoisomer/chemistry/validation payloads) | `build --manifest`, `PeptideConstructor.cli.manifest` |
+| [`manifest.schema.json`](PeptideConstructor/schemas/manifest.schema.json) | build manifest (single-chain and multi-chain, `chain_id`/`position_base`, multi-model, stereoisomer/chemistry/validation payloads) | `build --manifest`, `PeptideConstructor.cli.manifest` |
+| [`append_manifest.schema.json`](PeptideConstructor/schemas/append_manifest.schema.json) | append/prepend/insert manifest (`schema_version` 1, action, terminus/insert_after, header mode, in-place flag, validation payload or `null`) | `append --manifest` |
 | [`rotamers.schema.json`](PeptideConstructor/schemas/rotamers.schema.json) | rotamers file / mapping | `--rotamers`, spec `rotamers`, `load_rotamers_file` |
 | [`stereoisomers.schema.json`](PeptideConstructor/schemas/stereoisomers.schema.json) | stereoisomers file / mapping | `--stereoisomers`, spec `stereoisomers`, `load_stereoisomers_file` |
 
@@ -2595,7 +3452,12 @@ newline (`\n`), carriage return (`\r`) and Unicode line separators
 `jsonschema` evaluates `pattern` with `re.search`, where `$` can match before
 a single trailing newline). Bounded-width fields additionally carry
 `maxLength`: `job_spec.schema.json` `chains[*].chain_id` (`maxLength` 1);
-`manifest.schema.json` `chain_entry.chain_id` (`maxLength` 1);
+`manifest.schema.json` single-chain top-level `chain_id` and
+`chain_entry.chain_id` (`maxLength` 1); `append_manifest.schema.json`
+top-level `chain_id` (`maxLength` 1). Validation/chemistry payload
+`chain_id` annotations (manifest `issue`, `chain_validation_entry`,
+`chemistry_report`/`chemistry_payload`, and append-manifest `issue`) are
+plain string/nullable annotations without the `maxLength` 1 pattern;
 `custom_residues.schema.json` `pdb_name` (`maxLength` 3), `parent`
 (`maxLength` 1, including the chirality-conditional `parent` patterns), atom
 `name`, `refs` items and `rotamer_dihedrals` atom names (`maxLength` 4);
@@ -2614,7 +3476,9 @@ The schemas enforce JSON shape: allowed/required fields, extra-field
 rejection, types, patterns/enums, numeric ranges, `residues`/`chains` mutual
 exclusion, non-empty residue lists/chains, non-whitespace residue-token
 strings, single printable non-whitespace ASCII `chain_id` pattern (`maxLength`
-1 plus newline guard), top-level vs per-chain field placement, canonical
+1 plus newline guard; optional top-level `chain_id` in single-chain build
+manifests, and `position_base` const `0` in both build-manifest shapes),
+top-level vs per-chain field placement, canonical
 index keys (plus newline guard), the anchored-field newline guards and
 bounded-field `maxLength` values above, preset/explicit secondary-structure pair shapes, custom `rotamer_dihedrals`
 four-distinct-atom entries, the custom atom `element` enum (exact 442
@@ -2630,7 +3494,17 @@ reserved names; `Q5C`/`R5C` valid), and chemistry-option dependencies
 `chemistry: {}` / `{"add_hydrogens": false}` is schema-valid. Job-spec
 `layout` accepts case-insensitive spellings with surrounding whitespace,
 while the parser normalizes it to lowercase; `force_field` is matched
-case-insensitively with surrounding whitespace. These schemas are
+case-insensitively with surrounding whitespace. `append_manifest.schema.json`
+enforces the exact append-manifest shape (`additionalProperties: false`),
+required fields (`schema_version` const 1, `tool_version` non-empty string,
+`command` const `"append"`, `action` in `append`/`prepend`/`insert`,
+non-empty `input`/`output`, `format` in `pdb`/`mmcif`, `model_id` integer >=
+0, single printable ASCII `chain_id`, non-empty `sequence` string list,
+non-empty `input_sequence`, `residue_count` integer >= 0, `insert_after`
+integer or `null`, `terminus` `"C"`/`"N"`/`null`, boolean `preserve_oxt`,
+`header_mode` in `preserve`/`drop`/`rewrite`, boolean `in_place`, `catalog`
+object, and `validation` `null` or the strict validation payload
+`{ok, errors, warnings, issues}` with open-ended issue codes). These schemas are
 documentation and validation aids, not the authoritative runtime validators.
 Semantic rules remain enforced by the record loaders/CLI/API:
 
@@ -2659,7 +3533,9 @@ Semantic rules remain enforced by the record loaders/CLI/API:
   reference rules and duplicate canonical dihedral rejection, provenance
   JSON-safety and duplicate custom files/IDs;
 - residue-file existence/collisions, output/manifest/input path collisions,
-  CCD cache/offline/network policy, chemistry backend (RDKit)/force-field
+  `-` path rejection, `--chain-id` validity/conflict with `chains` specs,
+  `--validate`/`--no-validate`/`--fail-on-warnings` and in-place safety
+  rules, CCD cache/offline/online policy, chemistry backend (RDKit)/force-field
   availability and active chemistry scope, including acceptance of
   standard-equivalent aliases as standard residues;
 - final coordinate bound validation after layout/offset/models in
@@ -2672,18 +3548,30 @@ Semantic rules remain enforced by the record loaders/CLI/API:
 coordinates/validation results, catalog hashes/counts, CCD cache contents, or
 cross-field consistency between requested chemistry options and report values;
 validation issue `code` is an open-ended string, so new validation codes need
-no schema change. `PCcli show --json` output is not a JSON Schema target; its
-exact payloads (including the new `rotamer_count`, `rotamer_source` and
-`rotamer_dihedrals` fields for standard, alias and spec payloads) are
-documented under `show`. The API no-op chemistry report (which may contain
-`backend: "rdkit"` with `rdkit_version: null`) is not a manifest payload;
-manifests store `"chemistry": null` for no-op requests, while active reports
-follow the `chemistry_report` shape.
+no schema change. Current single-chain builds always emit `chain_id` and
+`position_base: 0`, and multi-chain builds always emit `position_base: 0`;
+both properties remain optional in the schema so manifests emitted by earlier
+versions remain schema-valid. `append_manifest.schema.json` describes emitted
+append manifests; it does not enforce cross-field action/option consistency
+(for example `action: "insert"` emitting `terminus: null` and `insert_after`
+set, `action: "append"`/`"prepend"` emitting `insert_after: null` and
+`terminus` `C`/`N`, `in_place: true` matching `output == input`, header mode
+matching the chosen header flag, or `residue_count` matching
+`len(sequence)`), path collision/in-place identity checks, input/output format
+inference, or actual validation results/catalog contents. `PCcli show --json`
+output, `list --json` entries, and `validate --json` payloads/error envelopes
+are not JSON Schema targets; their exact payloads are documented under
+`show`, `list` and `validate`. The API no-op chemistry report (which may
+contain `backend: "rdkit"` with `rdkit_version: null`) is not a manifest
+payload; manifests store `"chemistry": null` for no-op requests, while active
+reports follow the `chemistry_report` shape.
 
 `jsonschema` (4.x) is an optional development/test dependency, not a runtime
 `install_requires` entry; the schema tests in
 `tests/test_architecture_round2.py`, `tests/test_schema_arch_round2.py` and
-the trailing-newline tests in `tests/test_api_show_schema_round2.py` use
+the trailing-newline tests in `tests/test_api_show_schema_round2.py`, plus the
+generated build/append manifest checks in `tests/test_cli_ux_build.py`,
+`tests/test_cli_ux_append.py` and `tests/test_cli_ux_validate_list.py`, use
 `pytest.importorskip("jsonschema")` and skip when it is absent;
 `tests/test_schema_arch_round2.py` also checks the bounded `maxLength`
 versus guard-only pattern descriptions. Validate
@@ -2720,7 +3608,8 @@ includes `PeptideConstructor.cli` as a package, and declares
 with `include_package_data=True`; `MANIFEST.in` includes
 `PeptideConstructor/data/residue_library.json` and
 `recursive-include PeptideConstructor/schemas *.json *.md`. The schema files
-and `schemas/README.md` are therefore package data; all schemas use draft
+`append_manifest.schema.json` (matched by `schemas/*.json`) and
+`schemas/README.md` are therefore package data; all schemas use draft
 2020-12 and carry repository `$id` URLs. `setup.py` description is
 "Create (DL-) peptide PDB/mmCIF files with specified secondary structures".
 
@@ -2791,7 +3680,12 @@ Arguments:
   (invalid extras are also rejected; finite extras are ignored). Direct
   `Geometry.inputRotamers` failures do not carry a residue/index prefix;
   high-level API, library-product, append/insert and CLI/spec paths add
-  `residue '<key>' at index <i>: ...` context.
+  `residue '<key>' at index <i>: ...` context. Out-of-range mapping indices
+  are rejected with the index base spelled out, for example `rotamers index
+  5 is out of range for a sequence of length 2 (indices are 0-based input
+  residue indices, not 1-based header/PDB residue numbers; valid indices
+  0..1)`; an empty sequence reports `no valid residue indices` instead of a
+  `0..N-1` range.
   Residues without rotamer support (for example Ala, Gly, Pro, and CCD
   components with 0 inferred dihedrals such as `HYP`/`DAL`) raise
   `ValueError` with `does not support rotamers`.
@@ -2864,8 +3758,12 @@ Arguments:
   library products (see [Stereoisomers](#stereoisomers)). Strict lowercase
   values, ineligible/standard/alias/custom/CCD selections and explicit
   `"default"` for ineligible residues raise `ValueError` naming the index and
-  reason before building. Alternate geometry is applied before secondary-
-  structure presets and rotamers.
+  reason before building; out-of-range indices report the index base, for
+  example `stereoisomers index 5 is out of range for a sequence of length 2
+  (0-based input residue indices; not 1-based header/PDB residue numbers;
+  valid indices 0..1)` (or `no valid residue indices` for an empty sequence).
+  Alternate geometry is applied before secondary-structure presets and
+  rotamers.
 - `catalog` : optional `ResidueCatalog` supplying custom `custom:<ID>` and
   CCD `ccd:<ID>` keys (and resolved/cached CCD PDB names). Keyword-only;
   without it, only standard residues/caps and the built-in library are
@@ -3672,11 +4570,12 @@ Geometry caveats:
   side-chain checks gracefully when the library data is unavailable.
   Library/CCD/PDB-name resolution in `infer_sequence_tokens`,
   `validate_structure`, CLI `validate`, `append --rewrite-header` and
-  `append --validate` propagates the same missing/corrupt data error instead
+  `append` validation propagates the same missing/corrupt data error instead
   of masking it as an unknown/unsupported residue or skipping sequence
-  identity checking; CLI commands exit 1 with empty stdout, a concise
-  `error:` message with `DATA_PATH` context and no traceback, write no
-  output (existing output and input stay untouched), and print no
+  identity checking; CLI commands exit 1 with a concise `error:` message
+  with `DATA_PATH` context and no traceback (or, for `validate --json`, the
+  JSON error envelope on stdout), write no output (existing output and input
+  stay untouched), and print no
   `sequence identity check skipped` note.
   `residue_library.load_catalog()` raises the same
   `FileNotFoundError`/`ValueError`, and CLI `build`/`validate`/`show` (as
@@ -3717,7 +4616,9 @@ text = structure_to_text(structure, "pdb")  # or "mmcif"
 
 The same operations are available from the command line as `PCcli append`
 (C-/N-terminal extension and `--insert-after RESNUM`, PDB/mmCIF I/O, CLI
-rotamers/stereoisomers, `--model`, `--validate`, CCD flags and header
+rotamers/stereoisomers, `--model`/`--model-index`, validation on by default
+with `--no-validate`/`--fail-on-warnings`, `--input-format`, `--manifest`,
+`--in-place`, `--dry-run`, auto chain selection, CCD flags and header
 preservation/rewriting; see [Command line interface (PCcli)](#command-line-interface-pccli)).
 
 `validate_structure` checks the whole chain, so the report may also contain
@@ -3854,9 +4755,9 @@ physically realistic beyond the reported geometry checks.
 - **D amino acids.** Lowercase letters (for example `a`) select D-amino-acid geometry: the chirality is encoded in the generated coordinates, not in the residue names. For standard residues, PDB files therefore still use the standard three-letter residue names (for example `ALA`) for both L and D residues. `PCcli` preserves the original input tokens and case in PDB header records (legacy `USER  Sequence` for standard-only single-chain/single-model input, `USER  Residues`/`USER  Map` for extended input, chain-prefixed `Residues`/`Map` (`X=`/`X:`) for `chains`-based specs including single-chain builds, and `USER  Residues`/`USER  Map`/`USER  Models` for multi-chain/multi-model PDB output; mmCIF stores header lines as `#PCHEADER ` comments rather than `USER` records; see [Command line interface (PCcli)](#command-line-interface-pccli)), so D residues remain identifiable. For library products, lowercase parent keys (for example `s:phosphorylation`) select the D product: novel D products use the catalog `R00`..`R5B` PDB names (novel L products use `Q00`..`Q5B`), and aliases use the standard PDB names with chirality encoded in the coordinates. CCD components also use the component ID as PDB name with chirality inferred from the CCD `CA` geometry (`parent` `A` for L, `a` for D).
 - **Modified-residue library and provenance.** The built-in library is a data-driven geometry catalog (`PeptideConstructor/data/residue_library.json`), generated by `scripts/build_residue_library.py` and checked into the repository (1,019,398 bytes; SHA-256 `c694a3d76bb248dd4dc508a1cc855ba71f3f74a880cfa94a90faff57ba9ebf09`). It contains 384 novel modified residues and 6 aliases to standard residues; of the 384 novel products, 16 are marked `ccd_reference` (internal geometry from wwPDB CCD ideal coordinates; 8 L + 8 D) and 368 are marked `template`. Some template entries reuse named CCD-adapted constants: TYS-derived sulfate geometry for all 16 sulfation products (14 `template` + 2 `ccd_reference`), `MHO` S=O length/angle with an adapted dihedral for Met oxidation, a standard phosphate template adapted from `SEP`/`TPO`/`PTR` P-O geometry for the 10 template phosphorylation products, and a standard acetyl template adapted from `ALY` carbonyl geometry for the 18 non-K acetylation products; the remaining template parameters are explicit standard covalent geometry templates (see Provenance and scientific boundary above and the JSON `sources.ccd_reference_usage`). The library is a model-construction resource, not a record of experimentally observed or validated modifications. All library entries are heavy-atom-only (no hydrogens, formal charges, protonation states or bond orders), are not energy-minimized, and are not parameterized against a force field. Caveats include single-epimer C-H substitution at aliphatic `CH2` sites (no biological stereospecificity implied; by default the more negative dihedral candidate is chosen, while Asp/Asn/Glu `CB` products use the opposite/alternate epimer chosen to reduce the worst short parent-substituent contact—the default epimer's closest parent contact is OD2 in Asp, ND2 in Asn and OE1 in Glu—and the minimum new-atom contact among those 30 products is 2.735 Å in `D:fluorination`), Pro `CG` hydroxylation (an audit cross-check against CCD `HYP` found the selected epimer matches natural 4R-hydroxyproline geometry, but it remains a `template` product and is not minimized), unspecified sulfur stereochemistry for Met sulfoxide and S-alkylated Met sulfonium products (whose positive charge is not represented; their `SD` angle set is `100.61`/`104.00`/`106.36°`, including `CE-SD-C1` 106.36°), localized D/E O-linked product carboxyl geometry (C=O 1.23 Å, ester/anhydride C-O 1.35 Å; unmodified standard D/E parent remains symmetric 1.25 Å), and rigid template placements with no minimization: retained first-pass refinements include malonyl terminal carboxyl rotation (O1···O2/O3 = 3.263 Å; no malonyl nonbonded contact < 2.5 Å), 45°-twisted locally planar Tyr nitration nitro, and 120° Lys `CE-NZ-C1` template-acyl anchor angle; second-pass refinements include 118° s-trans Ser/Thr O-acyl anchors (`CB···O1` 3.495/3.507 Å; Thr `CG2···O1` 4.006 Å), 90°-twisted His/Trp N-acyl groups (formyl/acetyl/carbamoyl N-acyl-group minima 2.981/3.098 Å; malonyl products also contain the inherent malonyl `O1···C3` 1-4 contact ~2.722 Å), 121° Tyr OH acyl/malonyl anchors (`CZ···N1` 2.716 Å in carbamoylation), 130° Asn/Gln imide and 132° Arg N-acyl anchors (minima 2.711/2.720 Å), Arg sulfation rotated +105° about `NH1-S1` (`NH2···O2` 2.972 Å, inherent 1-4 `NH2···S1` 2.828 Å), and carboxymethylation 90°/-90° terminal-carboxyl rotation (`anchor···O1` ≥ 3.181 Å, new-atom minimum 2.727 Å). The global minimum nonbonded heavy-atom distance is 2.6237 Å (`Y:sulfation`/`y:sulfation` `CZ···O2` 1-4 contact, unchanged TYS `ccd_reference`); template added/refined atoms are ≥ 2.6801 Å, no added/refined atom is < 2.6 Å, and exactly 16 nonbonded contacts are below 2.7 Å: 12 template contacts (8 D/E methyl/ethyl `OD1`/`OE1···C1` inherent 1-4 esters at 2.6801 Å; 4 S/T carbamoylation `CB···N1` inherent 1-4 contacts at 2.6821 Å Ser / 2.6886 Å Thr) and 4 `ccd_reference` contacts (2 Y/y sulfation `CZ···O2` 2.6237 Å; 2 K/k acetylation `CE···O1` 2.6974 Å). No nonbonded heavy-atom contact is below 2.5 Å; the Leu parent `N···CD2` contact is relieved to 3.4994 Å, so no Leu product is in that list and the minimum contact among the 10 L/l C-H Leu products is 2.8356 Å (`L:fluorination` `N···F1`). Inherited model representations remain: proline's saturated ring stays puckered, and Arg/Asp/Glu resonance is represented by one localized heavy-atom geometry.
 - **Parent geometry corrections.** On 2026-12-18 the Lys, Tyr, Trp and Leu parent side-chain geometry in `Geometry.py` was corrected using wwPDB CCD ideal geometry (`LYS`, `TYR`, `TRP`, `LEU`) as the reference: Lys `CE-NZ` 1.469 Å, `CD-CE` 1.529 Å and `CD-CE-NZ` 109.5°; Tyr regular planar ring (`CZ-CE2` closure 1.39 Å, `CZ-OH` 1.36 Å); Trp regularized planar fused indole (`CH2-CZ3` closure 1.39 Å, `NE1-CE2` 1.382 Å, CCD-derived five-ring parameters and regular 1.39 Å/120° benzene ring); Leu uses the CCD LEU ideal internal geometry `CA-CB-CG` 109.5°, `CB-CG-CD1` 109.5°, `CB-CG-CD2` 109.5008°, `CA-CB-CG-CD1` 179.9853°, `CA-CB-CG-CD2` -59.9229° (D mirrored), giving `CD1-CG-CD2` 109.5169° and `N···CD2` 3.4994 Å (relieving the earlier short parent contact). The catalog was regenerated, so standard K/Y/W/L builds and products inheriting those parent atoms reflect the corrections. Backbone geometry and all other parent side-chain geometries are unchanged. `validate_structure` checks standard-residue side-chain atom presence and bond lengths/angles against the parent build trees (so the corrected parent Lys/Tyr/Trp/Leu side chains are re-validated when the library data is present), spec-residue side-chain atom presence and bond lengths/angles against each `AtomSpec`, sibling bond angles, terminal OXT length/angle geometry, intra-residue and intra-chain clashes, parent ring-closure bonds/aromatic ring planarity, the graph-detected benzyl C2-C7 closure and CCD provenance heavy bonds; spec dihedrals, template close contacts and arbitrary custom/CCD ring closures not inferred from an explicit parent/benzyl/CCD graph are not checked.
-- **Secondary-structure presets.** `-ss a/b/la/lb` assigns one uniform backbone dihedral preset (`phi`/`psi_im1`) to every residue. The `a` preset is the right-handed alpha-helix preset, and `b` uses the standard L-residue beta values. Because these presets are defined for L residues, D-rich peptides are usually better described with `-ss la`/`-ss lb`, with per-residue presets (`-ss la,lb,...`), or with `phi`/`psi_im1` set for each residue through the lower-level `PeptideBuilder` API (or explicit `(phi, psi_im1)` pairs in a `--spec` file); explicit pairs must be finite real numbers. `build_peptide`/`PCcli` print the legacy warning block (to stdout, unchanged format) when the `a` or `b` preset is applied to D residues and do not modify any dihedral angles automatically.
+- **Secondary-structure presets.** `-ss l/a/b/la/lb` assigns one uniform backbone dihedral preset (`phi`/`psi_im1`) to every residue: `l` keeps geometry defaults, `a` is the right-handed alpha-helix preset, `b` is the beta sheet preset (standard L-residue beta values), `la` is the left-handed helix preset and `lb` is the mirror beta sheet preset; preset names are case-sensitive and one preset may be given per residue (`-ss a,b,l`). Because these presets are defined for L residues, D-rich peptides are usually better described with `-ss la`/`-ss lb`, with per-residue presets (`-ss la,lb,...`), or with `phi`/`psi_im1` set for each residue through the lower-level `PeptideBuilder` API (or explicit `(phi, psi_im1)` pairs in a `--spec` file); explicit pairs must be finite real numbers. When the `a` or `b` preset is applied to D residues, `build_peptide`/`seq2pep`/`append_residues` and CLI `build`/`append` print the legacy warning block to **stderr** (format unchanged: leading blank line, `=== Warning : ... ===`, trailing blank line) and do not modify any dihedral angles automatically. The warning is informational only (it is not a validation warning, so it does not affect `validation: 0 error(s), 0 warning(s)` or `--fail-on-warnings`), and `--quiet` does not suppress it; clean builds print no warning.
 - **Capping.** `-cap 1` and `-cap 3` add `NME` at the C terminus, which already provides the C-terminal methylamide; an `OXT` atom should not be added in that case. `PCcli` adds `OXT` only when the C terminus is not capped. `NME`'s `psi_im1` in the builder is the preceding residue's ψ, so a capped C terminus carries the ψ of the last input residue. For a default D terminal residue, the capped terminal ψ is therefore the D default -140° rather than the legacy L-type +140°; this is an intentional scientific-consistency correction, and `build_peptide`, `seq2pep`/`PCcli`, and `make_extended_structure(capping=True)` now agree on it.
-- **Proline.** The `a` (right-handed) and `la` (left-handed) helix presets can produce coordinate conflicts for proline, D-proline, and modified residues whose parent is proline; `build_peptide`/`PCcli` print the legacy warning block to stdout with the exact wording `Applying helix preset '<preset>' to Proline or D-Proline may cause coordinates conflicts...` (the warning typo is fixed and the actual preset name `a`/`la` is shown). Structures containing proline in a helix should be repaired or energy-minimized with an external tool before use.
+- **Proline.** The `a` (right-handed) and `la` (left-handed) helix presets can produce coordinate conflicts for proline, D-proline, and modified residues whose parent is proline; `build_peptide`/`seq2pep`/`append_residues` and CLI `build`/`append` print the legacy warning block to **stderr** with the exact wording `Applying helix preset '<preset>' to Proline or D-Proline may cause coordinates conflicts...` (the warning typo is fixed and the actual preset name `a`/`la` is shown; full line: `=== Warning : Applying helix preset 'a' to Proline or D-Proline may cause coordinates conflicts. Structure Repair or Energy Minimization may be needed ! ===`). It is informational only (not a validation warning), is not suppressed by `--quiet`, and clean builds print no warning. Structures containing proline in a helix should be repaired or energy-minimized with an external tool before use.
 
 ## Scientific validation
 
@@ -3908,7 +4809,13 @@ format is inferred from the suffix or set with `--input-format {pdb,mmcif}`.
 list) and gives the uncapped sequence; built-in aliases are recognized
 automatically, custom residues when their `--residue-file` is supplied, and
 CCD residues through the provider (`--ccd-cache`/`--ccd-offline`, or online
-fetch). Without `-s`, sequence and chirality are not checked, but standard,
+fetch by default; `--ccd-online` is the explicit online form). Scope
+selection is transparent: a single-chain structure auto-selects its chain
+(including non-`A` chains), a multi-chain/multi-model structure defaults to
+chain `A`/model `0` and prints a stderr note (suppressed by `--quiet`), and a
+missing default chain is an error listing available chains and suggesting
+`--chain ID` or `--all-chains`. Without `-s`, sequence and chirality are not
+checked, but standard,
 recognized library/custom and cached/resolved CCD PDB names are still
 validated for backbone geometry, side-chain atom presence, side-chain bond
 lengths/angles, sibling angles, OXT geometry, ring geometry/planarity and
@@ -3919,27 +4826,38 @@ participate in sequence length matching, a `-s` sequence that omits an
 unresolved residue can pass with only that warning rather than a mismatch;
 include the resolved `ccd:<ID>` key to validate it. Missing or corrupt
 built-in library data needed to resolve a library/CCD PDB name is a data
-error, not `unsupported_residue`: `validate` (and append
-`--validate`/`--rewrite-header`) exits 1 with empty stdout, a concise
-data-path `error:` on stderr and no traceback, writing no output and leaving
-the input/existing output untouched; standard/cap structures and complete
-custom definitions still validate. The `--all-models`/
-`--all-chains` modes and their JSON payloads are documented under `validate`
-above; `--all-chains` also runs inter-chain clash checks (`clash` warnings).
+error, not `unsupported_residue`: `validate` (and `append` default
+validation/`--validate`/`--rewrite-header`) exits 1 with a concise data-path
+`error:` on stderr (or, for `validate --json`, the JSON error envelope on
+stdout) and no traceback, writing no output and leaving the input/existing
+output untouched; standard/cap structures and complete custom definitions
+still validate. The `--all-models`/`--all-chains`/`--dry-run`/`--quiet`/
+`--verbose` modes, their JSON payloads/error envelopes, and `-o/--output`
+report writing are documented under `validate` above; `--all-chains` also
+runs inter-chain clash checks (`clash` warnings).
 Non-finite atom coordinates (NaN/Infinity) are reported as
 `non_finite_coordinate` errors; affected residues are skipped for geometry,
 chirality and clash checks, so they do not generate misleading warnings.
-Human-readable output is printed to stdout. A clean structure prints
-`Validation OK: 0 errors, 0 warnings`; otherwise the report summary is printed,
-and `--json` prints only a JSON object with `ok`, `summary`, `errors`,
-`warnings` and `issues` (the same key structure as `report.to_dict()`; for a
-clean report the CLI uses the `Validation OK: 0 errors, 0 warnings` summary
-string, whereas `report.summary()`/`to_dict()` uses `Validation: 0 error(s),
-0 warning(s).`). Issue numeric values are finite, JSON-safe Python floats/ints
-or `null`. Errors exit 1;
-warnings exit 0 unless `--fail-on-warnings` is given. Use `PCcli list` and
-`PCcli show` to inspect catalog definitions, PDB names and provenance before
-building or validating.
+Human-readable output is printed to stdout (or written to `-o FILE`) with an
+explicit scope: a clean single-chain/single-model report prints
+`Validation OK: 0 errors, 0 warnings (model 0, chain 'A')`; an issue report
+starts `Validation: E error(s), W warning(s) (model 0, chain 'A').` followed
+by the unchanged issue lines. All-mode summaries read `... across N model(s)
+for chain 'A'.`, `... across N chain(s) in model M.` or `... across N
+chain(s) and M model(s).` as documented under `validate`. `--format json`
+(alias `--json`) prints only a JSON object with `schema_version`, `ok`,
+`passed`, `warnings_as_errors`, `summary` (the scoped human report text),
+`errors`, `warnings`, `issues`, `model_id` and `chain_id`, plus
+`models`/`model_ids`, `chains`/`chain_ids` and `interchain_clashes` in the
+all-modes; operational errors in JSON mode use a JSON error envelope on
+stdout. These CLI payloads extend, but are not identical to, the Python
+`report.to_dict()` keys (`ok`, `summary`, `errors`, `warnings`, `issues`);
+`report.summary()` keeps the unscoped `Validation: 0 error(s), 0 warning(s).`
+wording. Issue numeric values are finite, JSON-safe Python floats/ints or
+`null`. Errors exit 1; warnings exit 0 unless `--fail-on-warnings` is given
+(then exit 1; JSON keeps `ok: true` but sets `passed: false`). Use `PCcli list`
+and `PCcli show` to inspect catalog definitions, PDB names and provenance
+before building or validating.
 
 The checks are:
 
@@ -4100,8 +5018,11 @@ Run the full suite from the repository root:
 python -m pytest -q -p no:cacheprovider
 ```
 
-Current result in this environment (Python 3.12.12): **1621 passed, 3
-warnings**. The three warnings are pre-existing `Bio.PDB` RuntimeWarnings
+Current result in this environment (Python 3.12.12): **1783 passed, 1 skipped,
+3 warnings**. The single skip is the zsh completion syntax test
+(`tests/test_cli_ux_misc.py`), skipped because zsh is not installed here; bash
+completion syntax and completion behavior are tested. The three warnings are
+pre-existing `Bio.PDB` RuntimeWarnings
 (`invalid value encountered in scalar divide` in `Bio/PDB/vectors.py`) raised
 during append/insertion and IO validation tests. Tests requiring `jsonschema`
 or RDKit skip gracefully when those optional dependencies are absent. The
@@ -4110,6 +5031,34 @@ checks performed there).
 
 Recent regression coverage includes:
 
+- `tests/test_cli_ux_parser.py` — option abbreviation rejection, unknown
+  option/subcommand error routing and suggestions, help/version commands,
+  global flags (`-q/-v`, `--dry-run` routing), enum/cap/model-index
+  normalization, namespace contracts and help-text examples/documentation;
+- `tests/test_cli_ux_build.py` — success/quiet summaries, validation toggle
+  and `--fail-on-warnings` behavior/atomic output, `--chain-id` headers/
+  validation/manifest, `--ccd-online` precedence over specs, dry-run plans,
+  quiet/verbose and bare-sequence notes, the single-chain
+  `--layout`/`--spacing` stderr note (dry-run/quiet/verbose/multi-chain/
+  single-chain `chains` spec/help wording), output+manifest pair transaction,
+  reserved `-` paths and `manifest.schema.json` validation of generated
+  manifests;
+- `tests/test_cli_ux_append.py` — default validation and fail-on-warnings,
+  `--input-format`, append manifest shape/schema/collisions/atomic pair
+  writing, in-place rules, auto/explicit chain selection, insert conflicts,
+  action-specific success messages, dry-run plans, bare-sequence notes, `-`
+  path rejection, model selection and clean library/CCD/custom appends;
+- `tests/test_cli_ux_validate_list.py` — validate scope summaries, JSON
+  payload fields, JSON error envelopes, `--fail-on-warnings`/quiet/verbose/
+  dry-run/output-file behavior, format aliases/conflicts, unified literal `-`
+  path rejection across validate/list/show (plain stderr, validate JSON error
+  envelope, `--input-format` non-bypass, no `-` file), list format
+  aliases/JSON `source`/CCD cache rules/offline no-op/verbose, and show
+  format aliases/bare-three-letter hints;
+- `tests/test_cli_ux_misc.py` — D/Pro warning streams (stderr), rotamer/
+  stereoisomer index-error wording, CCD offline/provider error wording, and
+  shell completion scripts (bash syntax + behavior; zsh syntax skipped when
+  zsh is absent);
 - `tests/test_round3_header_io.py` — legacy raw single-character printable
   ASCII chain prefixes across all 94 ASCII chain IDs in generated-line
   grammar/rewrite, alternate/alias preservation and standard-token

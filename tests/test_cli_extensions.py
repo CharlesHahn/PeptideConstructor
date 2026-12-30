@@ -447,8 +447,8 @@ def test_ccd_offline_missing_cache_error_without_network(workdir, capsys):
         stderr,
         "invalid residue token 'ccd:SEP' at position 1",
         "CCD component 'SEP'",
-        "offline=True",
         "forbids network access",
+        "CLI: omit --ccd-offline",
     )
     assert not out.exists()
     assert not empty_cache.exists()
@@ -468,8 +468,8 @@ def test_ccd_offline_missing_cache_error_without_network(workdir, capsys):
         stdout,
         stderr,
         "CCD component 'SEP'",
-        "offline=True",
         "forbids network access",
+        "CLI: omit --ccd-offline",
     )
 
     code, stdout, stderr = run_cli(
@@ -485,7 +485,11 @@ def test_ccd_offline_missing_cache_error_without_network(workdir, capsys):
         capsys,
     )
     assert_clean_error(
-        code, stdout, stderr, "CCD component 'SEP'", "offline=True"
+        code,
+        stdout,
+        stderr,
+        "CCD component 'SEP'",
+        "offline mode forbids network access",
     )
 
 
@@ -506,7 +510,13 @@ def test_ccd_spec_fields_and_cli_overrides(workdir, capsys, monkeypatch):
         },
     )
     code, stdout, stderr = run_cli(["build", "--spec", str(spec)], capsys)
-    assert_clean_error(code, stdout, stderr, "CCD component 'SEP'", "offline=True")
+    assert_clean_error(
+        code,
+        stdout,
+        stderr,
+        "CCD component 'SEP'",
+        "offline mode forbids network access",
+    )
     assert not out.exists()
 
     code, stdout, stderr = run_cli(
@@ -689,7 +699,11 @@ def test_ccd_show_human_json_and_errors(workdir, capsys):
         (
             ["show", "ccd:ZZZ"],
             ["--ccd-cache", str(workdir / "empty_cache"), "--ccd-offline"],
-            ["CCD component 'ZZZ'", "offline=True"],
+            [
+                "CCD component 'ZZZ'",
+                "offline mode forbids network access",
+                "CLI: omit --ccd-offline",
+            ],
         ),
     ]
     for base_args, extra, expected in errors:
@@ -785,7 +799,10 @@ def test_ccd_append_and_terminal_restriction(workdir, capsys):
     )
     assert code == 0
     assert stderr == ""
-    assert stdout.strip() == "Appended 2 residue(s) -> {}".format(appended)
+    assert stdout.strip() == (
+        "Appended 2 residue(s) to chain A (model 0) -> {} "
+        "(validation: 0 error(s), 0 warning(s))"
+    ).format(appended)
     assert residue_names(appended) == ["ALA", "LYS", "SEP", "GLY"]
     code, stdout, stderr = run_cli(
         [
@@ -1461,11 +1478,16 @@ def test_validate_mmcif_input_format_and_models(workdir, capsys):
     assert code == 0
     assert stderr == ""
     assert json.loads(stdout) == {
+        "schema_version": 1,
         "ok": True,
-        "summary": "Validation OK: 0 errors, 0 warnings",
+        "passed": True,
+        "warnings_as_errors": False,
+        "summary": "Validation OK: 0 errors, 0 warnings (model 0, chain 'A')",
         "errors": 0,
         "warnings": 0,
         "issues": [],
+        "model_id": 0,
+        "chain_id": "A",
     }
 
     code, stdout, stderr = run_cli(
@@ -2127,7 +2149,10 @@ def test_single_chain_models_spacing_and_legacy_manifest(workdir, capsys):
     )
     code, stdout, stderr = run_cli(["build", "--spec", str(spec)], capsys)
     assert code == 0
-    assert stderr == ""
+    assert stderr == (
+        "note: --layout/--spacing have no effect for a single-chain build "
+        "(they position multiple chains relative to each other)\n"
+    )
     structure = parse_structure(out)
     assert [model.id for model in structure.get_models()] == [0, 1]
     assert [chain.id for chain in structure[0]] == ["A"]
@@ -2536,7 +2561,10 @@ def test_append_terminus_n_standard_header_and_validation(workdir, capsys):
     )
     assert code == 0
     assert stderr == ""
-    assert stdout.strip() == "Appended 2 residue(s) -> {}".format(out)
+    assert stdout.strip() == (
+        "Prepended 2 residue(s) to N-terminus of chain A (model 0) -> {} "
+        "(validation: 0 error(s), 0 warning(s))"
+    ).format(out)
     assert residue_names(out) == ["ALA", "LYS", "SER", "GLY"]
     residues = chain_residues(out)
     assert [residue.id[1] for residue in residues] == [-1, 0, 1, 2]

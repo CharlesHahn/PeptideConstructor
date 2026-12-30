@@ -346,36 +346,44 @@ def test_invalid_ss_entries_raise_value_error(entries):
 
 def test_global_alpha_preset_warns_for_d_residues(capsys):
     build_peptide("aA", secondary_structure="a")
-    output = capsys.readouterr().out
+    captured = capsys.readouterr()
 
-    assert output.count("D-rich peptides") == 1
-    assert "'la' or 'lb'" in output
+    assert captured.out == ""
+    assert captured.err.count("D-rich peptides") == 1
+    assert "'la' or 'lb'" in captured.err
 
 
 def test_per_residue_alpha_preset_warns_for_d_residues(capsys):
     build_peptide("aA", secondary_structure=["la", "a"])
-    output = capsys.readouterr().out
+    captured = capsys.readouterr()
 
-    assert output.count("D-rich peptides") == 1
-    assert "'la' or 'lb'" in output
+    assert captured.out == ""
+    assert captured.err.count("D-rich peptides") == 1
+    assert "'la' or 'lb'" in captured.err
 
 
 def test_alpha_preset_without_d_residues_does_not_warn(capsys):
     build_peptide("AA", secondary_structure="a")
 
-    assert "D-rich peptides" not in capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert "D-rich peptides" not in captured.out
+    assert "D-rich peptides" not in captured.err
 
 
 def test_linear_d_sequence_does_not_warn(capsys):
     build_peptide("aA")
 
-    assert "D-rich peptides" not in capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert "D-rich peptides" not in captured.out
+    assert "D-rich peptides" not in captured.err
 
 
 def test_per_residue_linear_does_not_warn(capsys):
     build_peptide("aA", secondary_structure=["l", "l"])
 
-    assert "D-rich peptides" not in capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert "D-rich peptides" not in captured.out
+    assert "D-rich peptides" not in captured.err
 
 
 def test_public_imports():

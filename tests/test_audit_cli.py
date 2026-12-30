@@ -308,18 +308,35 @@ def test_legacy_invalid_letter_in_spec_and_append_consistent(
 
 def test_legacy_valid_sequences_preserved(workdir, capsys):
     cases = [
-        ("SEP", "USER  Sequence : 1S-2E-3P ", ["SER", "GLU", "PRO"]),
-        ("ACE", "USER  Sequence : 1A-2C-3E ", ["ALA", "CYS", "GLU"]),
-        ("g", "USER  Sequence : 1g ", ["GLY"]),
-        ("AKSK", "USER  Sequence : 1A-2K-3S-4K ", ["ALA", "LYS", "SER", "LYS"]),
+        ("SEP", "USER  Sequence : 1S-2E-3P ", ["SER", "GLU", "PRO"], ""),
+        (
+            "ACE",
+            "USER  Sequence : 1A-2C-3E ",
+            ["ALA", "CYS", "GLU"],
+            "note: '-s ACE' is interpreted as the legacy one-letter sequence "
+            "1A-2C-3E; use --cap for ACE/NME caps or 'ccd:ACE' for a CCD "
+            "component\n",
+        ),
+        ("g", "USER  Sequence : 1g ", ["GLY"], ""),
+        (
+            "AKSK",
+            "USER  Sequence : 1A-2K-3S-4K ",
+            ["ALA", "LYS", "SER", "LYS"],
+            "",
+        ),
     ]
-    for index, (sequence, expected_header, expected_names) in enumerate(cases):
+    for index, (
+        sequence,
+        expected_header,
+        expected_names,
+        expected_stderr,
+    ) in enumerate(cases):
         out = workdir / "legacy_{}.pdb".format(index)
         code, stdout, stderr = run_cli(
             ["-s", sequence, "-o", str(out)], capsys
         )
         assert code == 0, (sequence, stderr)
-        assert stderr == ""
+        assert stderr == expected_stderr
         assert first_line(out) == expected_header
         assert residue_names(out) == expected_names
 

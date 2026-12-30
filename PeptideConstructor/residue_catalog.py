@@ -1599,13 +1599,10 @@ class ResidueCatalog:
         provider = self._ccd_provider
         if provider is None:
             raise ValueError(
-                "CCD residue key {!r} requires a configured CCD provider. "
-                "Configure one with ResidueCatalog(ccd_provider=CCDProvider("
-                "cache_dir=..., offline=...)) or ResidueCatalog.from_files("
-                "paths, ccd_provider=...); the CLI forwards the CCD cache "
-                "and offline options via --ccd-cache and --ccd-offline".format(
-                    key
-                )
+                "CCD residue key {!r} requires a configured CCD provider "
+                "(CLI: pass --ccd-cache DIR, and omit --ccd-offline to allow "
+                "fetching; API: configure ResidueCatalog(ccd_provider="
+                "CCDProvider(...))).".format(key)
             )
         component_id = full_key[len(_CCD_PREFIX):]
         self._check_ccd_pdb_name_collision(component_id, full_key)

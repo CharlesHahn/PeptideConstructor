@@ -801,9 +801,21 @@ def normalize_rotamer_mapping(
         if not isinstance(index, int) or isinstance(index, bool):
             raise ValueError("rotamers keys must be integer residue indices")
         if index < 0 or index >= length:
+            if length > 0:
+                clarification = (
+                    "indices are 0-based input residue indices, not 1-based "
+                    "header/PDB residue numbers; valid indices 0..{}".format(
+                        length - 1
+                    )
+                )
+            else:
+                clarification = (
+                    "indices are 0-based input residue indices, not 1-based "
+                    "header/PDB residue numbers; no valid residue indices"
+                )
             raise ValueError(
                 "rotamers index {} is out of range for a sequence of length "
-                "{}".format(index, length)
+                "{} ({})".format(index, length, clarification)
             )
         if not isinstance(values, (list, tuple)):
             raise ValueError(

@@ -66,6 +66,7 @@ SCHEMA_FILES = (
     "custom_residues.schema.json",
     "job_spec.schema.json",
     "manifest.schema.json",
+    "append_manifest.schema.json",
     "rotamers.schema.json",
     "stereoisomers.schema.json",
 )

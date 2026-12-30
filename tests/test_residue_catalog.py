@@ -716,7 +716,9 @@ def test_custom_build_validate_append_injection(temp_dir, capsys):
     build_peptide(
         ["custom:DMYRES"], secondary_structure="a", catalog=catalog
     )
-    assert "D-rich peptides" in capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "D-rich peptides" in captured.err
     proline_payload = custom_document(
         {
             "PROX": residue_entry(
@@ -735,7 +737,9 @@ def test_custom_build_validate_append_injection(temp_dir, capsys):
         secondary_structure="a",
         catalog=proline_catalog,
     )
-    assert "Proline" in capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Proline" in captured.err
 
 
 # ---------------------------------------------------------------------------

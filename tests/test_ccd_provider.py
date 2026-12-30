@@ -1030,8 +1030,9 @@ def test_catalog_requires_provider_for_ccd_keys():
             assert "ccd:SEP" in message
             assert "CCDProvider" in message
             assert "ccd_provider" in message
-            assert "cache_dir" in message
-            assert "offline" in message
+            assert "--ccd-cache" in message
+            assert "--ccd-offline" in message
+            assert "ResidueCatalog(ccd_provider=CCDProvider(...))" in message
         info = catalog.catalog_info()
         assert info["ccd"]["enabled"] is False
         assert info["ccd"]["cache_dir"] is None

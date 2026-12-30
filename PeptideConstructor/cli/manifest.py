@@ -80,7 +80,8 @@ def validation_payload(report: Any) -> Dict[str, Any]:
 
 
 def single_model_validation_payload(
-    model_reports: Sequence[Tuple[int, Any]]
+    model_reports: Sequence[Tuple[int, Any]],
+    chain_id: str = "A",
 ) -> Dict[str, Any]:
     """Aggregate one chain validated across several models of a structure."""
     issues = []
@@ -97,7 +98,7 @@ def single_model_validation_payload(
         all_ok = all_ok and bool(report.ok)
         for issue in report.issues:
             payload = issue_to_dict(issue)
-            payload["chain_id"] = "A"
+            payload["chain_id"] = chain_id
             payload["model_id"] = model_id
             issues.append(payload)
     return {
@@ -109,7 +110,8 @@ def single_model_validation_payload(
 
 
 def single_model_validation_summary_text(
-    model_reports: Sequence[Tuple[int, Any]]
+    model_reports: Sequence[Tuple[int, Any]],
+    chain_id: str = "A",
 ) -> str:
     """Format a human-readable single-chain multi-model validation summary."""
     errors = sum(len(report.errors) for _, report in model_reports)
@@ -132,10 +134,11 @@ def single_model_validation_summary_text(
                     issue.value, issue.expected
                 )
             lines.append(
-                "- [{}] {} @ model {} chain A {}: {}{}".format(
+                "- [{}] {} @ model {} chain {} {}: {}{}".format(
                     issue.severity,
                     issue.code,
                     model_id,
+                    chain_id,
                     location,
                     issue.message,
                     detail,
@@ -542,12 +545,18 @@ def build_single_manifest(
     validation_payload_override: Optional[Dict[str, Any]] = None,
     stereoisomers: Optional[Dict[int, str]] = None,
     chemistry: Optional[Dict[str, Any]] = None,
+    chain_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Build the manifest mapping for a single-chain build."""
+    resolved_chain_id = (
+        chain_id if chain_id is not None else getattr(inputs, "chain_id", "A")
+    )
     manifest = {
         "schema_version": 1,
         "tool_version": __version__,
         "input": parsed.input_value,
+        "chain_id": resolved_chain_id,
+        "position_base": 0,
         "residues": _manifest_residue_entries(token_infos, stereoisomers),
         "cap": inputs.cap,
         "secondary_structure": ss_arg,
@@ -584,6 +593,7 @@ def build_multi_manifest(
         "schema_version": 1,
         "tool_version": __version__,
         "input": [entry["input"] for entry in chain_entries],
+        "position_base": 0,
         "chains": list(chain_entries),
         "rotamers": None,
         "stereoisomers": None,

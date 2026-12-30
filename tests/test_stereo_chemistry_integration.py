@@ -2166,7 +2166,7 @@ def test_cli_chemistry_schema_and_flag_errors_no_output(
         base + ["--optimize", "MMFF94", "--max-iters", "0"], capsys
     )
     assert code == 2
-    assert "max_iters must be an integer >= 1" in stderr
+    assert "--max-iters must be an integer >= 1" in stderr
     assert out.read_text(encoding="utf-8") == "SENTINEL"
     assert not manifest.exists()
     code, stdout, stderr = run_cli(
@@ -2180,7 +2180,7 @@ def test_cli_chemistry_schema_and_flag_errors_no_output(
         base + ["--max-iters", "notanint"], capsys
     )
     assert code == 2
-    assert "max_iters must be an integer >= 1" in stderr
+    assert "--max-iters must be an integer >= 1" in stderr
     assert out.read_text(encoding="utf-8") == "SENTINEL"
 
     spec_cases = [

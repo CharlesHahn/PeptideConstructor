@@ -1233,8 +1233,8 @@ def test_ccd_provider_missing_message_reflects_current_cli_options():
     assert "ccd:SEP" in message
     assert "CCDProvider" in message
     assert "ccd_provider" in message
-    assert "cache_dir" in message
-    assert "offline" in message
+    assert "CLI: pass --ccd-cache DIR" in message
+    assert "omit --ccd-offline to allow fetching" in message
     assert "--ccd-cache" in message
     assert "--ccd-offline" in message
     assert "once CCD integration is enabled" not in message

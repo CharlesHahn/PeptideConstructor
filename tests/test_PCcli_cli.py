@@ -146,15 +146,17 @@ def test_legacy_cli_preserves_header_output_and_message(workdir, capsys):
         ["-s", "AaDdKSQym", "-o", str(out), "-ss", "a", "-cap", "1"], capsys
     )
     assert code == 0
-    assert stderr == ""
-    assert "D-rich peptides" in stdout
     labels = "1ACE-2A-3a-4D-5d-6K-7S-8Q-9y-10m-11NME"
-    assert (
-        " ==> Peptide {} has been generated and saved to {}. \n ==> May you good day !".format(
-            labels, out
-        )
-        in stdout
+    assert stdout == (
+        "==> Peptide {} has been generated and saved to {} "
+        "(chain A, models: 1, validation: 0 error(s), 0 warning(s)).\n"
+    ).format(
+        labels, out
     )
+    assert stderr.startswith("\n=== Warning : ")
+    assert "D-rich peptides" in stderr
+    assert "'la' or 'lb'" in stderr
+    assert "May you good day" not in stdout
 
     text = out.read_text(encoding="utf-8")
     lines = text.splitlines(keepends=True)
@@ -190,7 +192,10 @@ def test_legacy_sep_sequence_is_three_standard_residues(workdir, capsys):
     first_line = out.read_text(encoding="utf-8").splitlines()[0]
     assert first_line == "USER  Sequence : 1S-2E-3P "
     assert residue_names(out) == ["SER", "GLU", "PRO"]
-    assert " ==> Peptide 1S-2E-3P has been generated" in stdout
+    assert stdout == (
+        "==> Peptide 1S-2E-3P has been generated and saved to {} "
+        "(chain A, models: 1, validation: 0 error(s), 0 warning(s)).\n"
+    ).format(out)
 
 
 @pytest.mark.parametrize(
@@ -214,7 +219,10 @@ def test_legacy_capping_modes(workdir, capsys, cap, labels, names, expects_oxt):
     )
     assert residue_names(out) == names
     assert has_oxt(chain_residues(out)[-1]) is expects_oxt
-    assert " ==> Peptide {} has been generated".format(labels) in stdout
+    assert stdout == (
+        "==> Peptide {} has been generated and saved to {} "
+        "(chain A, models: 1, validation: 0 error(s), 0 warning(s)).\n"
+    ).format(labels, out)
 
 
 def test_legacy_default_cap_and_ss(workdir, capsys):
@@ -309,7 +317,10 @@ def test_legacy_validation_default_is_silent_when_clean(workdir, capsys):
     code, stdout, stderr = run_cli(["-s", "AKSK", "-o", str(out)], capsys)
     assert code == 0
     assert stderr == ""
-    assert stdout.startswith(" ==> Peptide 1A-2K-3S-4K has been generated")
+    assert stdout == (
+        "==> Peptide 1A-2K-3S-4K has been generated and saved to {} "
+        "(chain A, models: 1, validation: 0 error(s), 0 warning(s)).\n"
+    ).format(out)
 
 
 # ---------------------------------------------------------------------------
@@ -338,7 +349,10 @@ def test_build_extended_tokens_mixed_standard_and_library(
     assert lines[2].startswith("USER  generated at ")
     assert "USER  Sequence" not in "\n".join(lines)
     assert residue_names(out) == ["ALA", "Q3W", "LYS"]
-    assert " ==> Peptide 1A-2S:phosphorylation-3K has been generated" in stdout
+    assert stdout == (
+        "==> Peptide 1A-2S:phosphorylation-3K has been generated and saved "
+        "to {} (chain A, models: 1, validation: 0 error(s), 0 warning(s)).\n"
+    ).format(out)
 
 
 @pytest.mark.parametrize("sequence", ["A, K", "A K"])
@@ -357,7 +371,10 @@ def test_build_extended_all_standard_uses_legacy_header(
     assert "USER  Residues" not in text
     assert "USER  Map" not in text
     assert residue_names(out) == ["ALA", "LYS"]
-    assert " ==> Peptide 1A-2K has been generated" in stdout
+    assert stdout == (
+        "==> Peptide 1A-2K has been generated and saved to {} "
+        "(chain A, models: 1, validation: 0 error(s), 0 warning(s)).\n"
+    ).format(out)
 
 
 def test_build_alias_token_header_map_and_manifest(workdir, capsys):
@@ -528,7 +545,8 @@ def test_build_ccd_token_rejected(workdir, capsys):
         stderr,
         "invalid residue token 'ccd:SEP' at position 1",
         "CCD component 'SEP'",
-        "offline=True",
+        "offline mode forbids network access",
+        "CLI: omit --ccd-offline",
     )
     assert not out.exists()
 
@@ -655,9 +673,10 @@ def test_build_spec_full_job(workdir, capsys):
         == "USER  Map : 3=S:phosphorylation(Q3W,parent=S,method=phosphorylation,site=OG)"
     )
     labels = "1ACE-2A-3S:phosphorylation-4K-5NME"
-    assert " ==> Peptide {} has been generated and saved to {}".format(
-        labels, out
-    ) in stdout
+    assert stdout == (
+        "==> Peptide {} has been generated and saved to {} "
+        "(chain A, models: 1, validation: 0 error(s), 0 warning(s)).\n"
+    ).format(labels, out)
     data = json.loads(manifest.read_text(encoding="utf-8"))
     assert data["schema_version"] == 1
     assert data["tool_version"] == PeptideConstructor.__version__
@@ -1551,7 +1570,10 @@ def test_custom_build_manifest_and_header(workdir, capsys):
         "USER  Map : 2=custom:MYRES(MYR,parent=K,method=custom)"
     )
     assert residue_names(out) == ["ALA", "MYR", "LYS"]
-    assert " ==> Peptide 1A-2custom:MYRES-3K has been generated" in stdout
+    assert stdout == (
+        "==> Peptide 1A-2custom:MYRES-3K has been generated and saved to {} "
+        "(chain A, models: 1, validation: 0 error(s), 0 warning(s)).\n"
+    ).format(out)
     data = json.loads(manifest.read_text(encoding="utf-8"))
     entry = data["residues"][1]
     assert entry["position"] == 1
@@ -1701,7 +1723,10 @@ def test_custom_cap_shifts_map_position(workdir, capsys):
         "USER  Map : 3=custom:MYRES(MYR,parent=K,method=custom)"
     )
     labels = "1ACE-2A-3custom:MYRES-4NME"
-    assert " ==> Peptide {} has been generated".format(labels) in stdout
+    assert stdout == (
+        "==> Peptide {} has been generated and saved to {} "
+        "(chain A, models: 1, validation: 0 error(s), 0 warning(s)).\n"
+    ).format(labels, out)
     data = json.loads(manifest.read_text(encoding="utf-8"))
     assert data["cap"] == 1
     assert [entry["position"] for entry in data["residues"]] == [0, 1]
@@ -2008,7 +2033,10 @@ def test_validate_and_append_custom_residue(workdir, capsys):
     )
     assert code == 0
     assert stderr == ""
-    assert stdout.strip() == "Appended 2 residue(s) -> {}".format(appended)
+    assert stdout.strip() == (
+        "Appended 2 residue(s) to chain A (model 0) -> {} "
+        "(validation: 0 error(s), 0 warning(s))"
+    ).format(appended)
     assert residue_names(appended) == ["ALA", "LYS", "MYR", "LYS"]
 
 
@@ -2109,7 +2137,10 @@ def test_append_output_residue_file_collision_rejected(workdir, capsys):
     )
     assert code == 0
     assert stderr == ""
-    assert stdout.strip() == "Appended 1 residue(s) -> {}".format(input_pdb)
+    assert stdout.strip() == (
+        "Appended 1 residue(s) to chain A (model 0) -> {} "
+        "(validation: 0 error(s), 0 warning(s), in place)"
+    ).format(input_pdb)
     assert residue_names(input_pdb) == ["ALA", "LYS", "LYS"]
     assert custom.read_text(encoding="utf-8") == custom_text
 
@@ -2132,7 +2163,10 @@ def test_append_library_and_oxt_preserved(workdir, capsys):
     )
     assert code == 0
     assert stderr == ""
-    assert stdout.strip() == "Appended 2 residue(s) -> {}".format(out)
+    assert stdout.strip() == (
+        "Appended 2 residue(s) to chain A (model 0) -> {} "
+        "(validation: 0 error(s), 0 warning(s))"
+    ).format(out)
     residues = chain_residues(out)
     assert [residue.get_resname().strip() for residue in residues] == [
         "ALA",
@@ -2153,7 +2187,10 @@ def test_append_in_place_atomic(workdir, capsys):
     )
     assert code == 0
     assert stderr == ""
-    assert stdout.strip() == "Appended 1 residue(s) -> {}".format(pdb)
+    assert stdout.strip() == (
+        "Appended 1 residue(s) to chain A (model 0) -> {} "
+        "(validation: 0 error(s), 0 warning(s), in place)"
+    ).format(pdb)
     residues = chain_residues(pdb)
     assert [residue.get_resname().strip() for residue in residues] == [
         "ALA",
@@ -2395,7 +2432,10 @@ def test_append_standard_terminal_works_and_nme_error_preserved(
     assert code == 0
     assert stderr == ""
     assert out.exists()
-    assert "Appended 1 residue(s) -> {}".format(out) in stdout
+    assert stdout.strip() == (
+        "Appended 1 residue(s) to chain A (model 0) -> {} "
+        "(validation: 0 error(s), 0 warning(s))"
+    ).format(out)
     assert residue_names(out) == ["ALA", "LYS", "LYS"]
 
     capped = build_pdb(workdir / "nme_terminal.pdb", "A", cap=3)
@@ -2472,22 +2512,36 @@ def test_append_ss_chain_and_output_errors(workdir, capsys):
     assert "Traceback" not in stderr
 
 
-def test_append_validation_opt_in_errors_and_warnings(
+def test_append_validation_default_and_no_validate_errors_and_warnings(
     workdir, capsys, monkeypatch
 ):
     input_pdb = build_pdb(workdir / "input.pdb", "AK", cap=0)
 
     def fail_validate(*args, **kwargs):
-        raise AssertionError("append validation should be opt-in")
+        raise AssertionError("--no-validate should skip validation")
 
     monkeypatch.setattr(PCcli, "validate_structure", fail_validate)
     out = workdir / "no_validate.pdb"
     code, stdout, stderr = run_cli(
-        ["append", "-i", str(input_pdb), "-o", str(out), "-s", "K"], capsys
+        [
+            "append",
+            "-i",
+            str(input_pdb),
+            "-o",
+            str(out),
+            "-s",
+            "K",
+            "--no-validate",
+        ],
+        capsys,
     )
     assert code == 0
     assert stderr == ""
     assert out.exists()
+    assert stdout.strip() == (
+        "Appended 1 residue(s) to chain A (model 0) -> {} "
+        "(validation: skipped)"
+    ).format(out)
 
     calls = []
 
@@ -2562,7 +2616,10 @@ def test_append_validation_opt_in_errors_and_warnings(
     assert "Validation: 0 error(s), 1 warning(s)." in stderr
     assert "[warning] clash @ residue 2" in stderr
     assert out_warn.exists()
-    assert stdout.strip() == "Appended 1 residue(s) -> {}".format(out_warn)
+    assert stdout.strip() == (
+        "Appended 1 residue(s) to chain A (model 0) -> {} "
+        "(validation: 0 error(s), 1 warning(s))"
+    ).format(out_warn)
 
 
 def test_append_in_place_validation_error_keeps_input(
@@ -2615,7 +2672,9 @@ def test_validate_clean_human_and_json(workdir, capsys):
     code, stdout, stderr = run_cli(["validate", str(pdb)], capsys)
     assert code == 0
     assert stderr == ""
-    assert stdout == "Validation OK: 0 errors, 0 warnings\n"
+    assert stdout == (
+        "Validation OK: 0 errors, 0 warnings (model 0, chain 'A')\n"
+    )
 
     code, stdout, stderr = run_cli(
         ["validate", str(pdb), "-s", "AKSK", "--json"], capsys
@@ -2624,11 +2683,16 @@ def test_validate_clean_human_and_json(workdir, capsys):
     assert stderr == ""
     payload = json.loads(stdout)
     assert payload == {
+        "schema_version": 1,
         "ok": True,
-        "summary": "Validation OK: 0 errors, 0 warnings",
+        "passed": True,
+        "warnings_as_errors": False,
+        "summary": "Validation OK: 0 errors, 0 warnings (model 0, chain 'A')",
         "errors": 0,
         "warnings": 0,
         "issues": [],
+        "model_id": 0,
+        "chain_id": "A",
     }
 
     library_pdb = build_pdb(
@@ -2664,7 +2728,7 @@ def test_validate_real_errors(workdir, capsys):
     )
     assert code == 1
     assert stderr == ""
-    assert "Validation: 1 error(s), 0 warning(s)." in stdout
+    assert "Validation: 1 error(s), 0 warning(s) (model 0, chain 'A')." in stdout
     assert "[error] sequence_mismatch" in stdout
     assert "Traceback" not in stdout
 
@@ -2747,14 +2811,14 @@ def test_validate_warnings_exit_codes_and_json(workdir, capsys, monkeypatch):
     code, stdout, stderr = run_cli(["validate", str(pdb)], capsys)
     assert code == 0
     assert stderr == ""
-    assert "Validation: 0 error(s), 1 warning(s)." in stdout
+    assert "Validation: 0 error(s), 1 warning(s) (model 0, chain 'A')." in stdout
     assert "[warning] clash @ residue 2: clash message (value=1.500, expected=1.800)" in stdout
 
     code, stdout, stderr = run_cli(
         ["validate", str(pdb), "--fail-on-warnings"], capsys
     )
     assert code == 1
-    assert "Validation: 0 error(s), 1 warning(s)." in stdout
+    assert "Validation: 0 error(s), 1 warning(s) (model 0, chain 'A')." in stdout
 
     code, stdout, stderr = run_cli(
         ["validate", str(pdb), "--json"], capsys
@@ -3235,7 +3299,12 @@ def test_show_unknown_suggestions_and_errors(workdir, capsys):
         capsys,
     )
     assert_clean_error(
-        code, stdout, stderr, "CCD component 'SEP'", "offline=True"
+        code,
+        stdout,
+        stderr,
+        "CCD component 'SEP'",
+        "offline mode forbids network access",
+        "CLI: omit --ccd-offline",
     )
 
     code, stdout, stderr = run_cli(["show", ""], capsys)

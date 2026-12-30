@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/CharlesHahn/PeptideConstructor/blob/main/PeptideConstructor/schemas/manifest.schema.json",
   "title": "PeptideConstructor PCcli build manifest",
-  "description": "Manifest JSON emitted by 'PCcli build --manifest' for single-chain and multi-chain builds, including multi-model and per-chain validation payloads, rotamers, stereoisomers, chemistry reports, format/layout settings and flexible catalog/CCD/provenance metadata. The schema enforces the two top-level manifest shapes (single-chain with top-level residues/cap/secondary_structure and an optional single chains entry for models>1; multi-chain with chains and top-level input list), field types, nullable fields, normalized lowercase layout values ('x' or 'origin'), coordinate/chemistry bounds (spacing and offset components within +-1,000,000; max_iters 1..1,000,000) and nested validation/chemistry/catalog shapes. Strict anchored patterns carry a newline/CR/U+2028/U+2029 guard (the `not` pattern) so trailing newlines, carriage returns and Unicode line separators are rejected consistently with the runtime; `chain_id` has bounded width 1 and carries both `maxLength` 1 and the guard, while the unbounded rotamer/stereoisomer mapping-key patterns have the guard only with no `maxLength`. Validation issue codes are open-ended strings (new validation codes need no schema change). A no-op chemistry request produces \"chemistry\": null; an active request produces the chemistry payload with backend reports. Semantic rules enforced by the builder remain outside JSON Schema: actual coordinate/validation results, planarity/no-clash guarantees, CCD cache contents, catalog hashes, and the cross-field consistency between options and reports (for example chemistry report fields matching the requested settings).",
+  "description": "Manifest JSON emitted by 'PCcli build --manifest' for single-chain and multi-chain builds, including multi-model and per-chain validation payloads, rotamers, stereoisomers, chemistry reports, format/layout settings and flexible catalog/CCD/provenance metadata. The schema enforces the two top-level manifest shapes (single-chain with top-level residues/cap/secondary_structure, top-level chain_id for the built chain and an optional single chains entry for models>1; multi-chain with chains and top-level input list), field types, nullable fields, normalized lowercase layout values ('x' or 'origin'), coordinate/chemistry bounds (spacing and offset components within +-1,000,000; max_iters 1..1,000,000) and nested validation/chemistry/catalog shapes. Both shapes may carry top-level position_base (const 0): manifest residue positions are 0-based while PDB residue numbers and USER headers stay 1-based. Strict anchored patterns carry a newline/CR/U+2028/U+2029 guard (the `not` pattern) so trailing newlines, carriage returns and Unicode line separators are rejected consistently with the runtime; `chain_id` has bounded width 1 and carries both `maxLength` 1 and the guard, while the unbounded rotamer/stereoisomer mapping-key patterns have the guard only with no `maxLength`. Validation issue codes are open-ended strings (new validation codes need no schema change). A no-op chemistry request produces \"chemistry\": null; an active request produces the chemistry payload with backend reports. Semantic rules enforced by the builder remain outside JSON Schema: actual coordinate/validation results, planarity/no-clash guarantees, CCD cache contents, catalog hashes, and the cross-field consistency between options and reports (for example chemistry report fields matching the requested settings).",
   "oneOf": [
     {
       "$ref": "#/$defs/single_chain_manifest"
@@ -730,6 +730,20 @@
         "input": {
           "$ref": "#/$defs/input_value"
         },
+        "chain_id": {
+          "type": "string",
+          "pattern": "^[!-~]$",
+          "maxLength": 1,
+          "not": {
+            "pattern": "[\\n\\r\\u2028\\u2029]"
+          },
+          "description": "PDB chain ID of the single built chain (default 'A', overridable with build --chain-id); one printable non-whitespace ASCII character."
+        },
+        "position_base": {
+          "type": "integer",
+          "const": 0,
+          "description": "Base of manifest residue 'position' values: 0 (0-based residue tokens); PDB residue numbers and USER headers remain 1-based."
+        },
         "residues": {
           "type": "array",
           "minItems": 1,
@@ -821,6 +835,11 @@
         },
         "input": {
           "$ref": "#/$defs/multi_input"
+        },
+        "position_base": {
+          "type": "integer",
+          "const": 0,
+          "description": "Base of manifest residue 'position' values: 0 (0-based residue tokens); PDB residue numbers and USER headers remain 1-based."
         },
         "chains": {
           "type": "array",

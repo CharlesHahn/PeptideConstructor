@@ -184,7 +184,10 @@ def test_insert_after_standard_validation_and_no_generated_header(
     )
     assert code == 0
     assert stderr == ""
-    assert stdout.strip() == "Inserted 1 residue(s) -> {}".format(out)
+    assert stdout.strip() == (
+        "Inserted 1 residue(s) after residue 1 of chain A (model 0) -> {} "
+        "(validation: 0 error(s), 0 warning(s))"
+    ).format(out)
     residues = chain_residues(out)
     assert [residue.get_resname().strip() for residue in residues] == [
         "ALA",
@@ -233,7 +236,10 @@ def test_insert_after_library_custom_ccd_rotamers_and_ss(workdir, capsys):
     )
     assert code == 0, stderr
     assert stderr == ""
-    assert stdout.strip() == "Inserted 3 residue(s) -> {}".format(out)
+    assert stdout.strip() == (
+        "Inserted 3 residue(s) after residue 1 of chain A (model 0) -> {} "
+        "(validation: 0 error(s), 0 warning(s))"
+    ).format(out)
     assert residue_names(out) == ["ALA", "Q3W", "DLK", "SEP", "LYS"]
     assert [residue.id[1] for residue in chain_residues(out)] == [
         1,
@@ -262,7 +268,10 @@ def test_insert_after_in_place_and_failures_are_atomic(workdir, capsys):
     )
     assert code == 0
     assert stderr == ""
-    assert stdout.strip() == "Inserted 1 residue(s) -> {}".format(pdb)
+    assert stdout.strip() == (
+        "Inserted 1 residue(s) after residue 1 of chain A (model 0) -> {} "
+        "(validation: 0 error(s), 0 warning(s), in place)"
+    ).format(pdb)
     assert residue_names(pdb) == ["ALA", "GLY", "LYS"]
     assert [path.name for path in workdir.iterdir()] == ["base.pdb"]
 
@@ -279,7 +288,12 @@ def test_insert_after_in_place_and_failures_are_atomic(workdir, capsys):
         ),
         (
             ["--insert-after", "1", "--terminus", "N"],
-            ["--insert-after cannot be combined with --terminus N"],
+            [
+                "--insert-after cannot be combined with --terminus; "
+                "insertion is strictly internal between residues (omit "
+                "--terminus or use --terminus N without --insert-after to "
+                "prepend)"
+            ],
         ),
     ]
     for extra, expected in error_cases:
@@ -557,7 +571,11 @@ def test_append_model_selection_preserves_other_models(workdir, capsys):
         ],
         capsys,
     )
-    assert_clean_error(code, stdout, stderr, "model must be an integer >= 0")
+    assert code == 2
+    assert stdout == ""
+    assert "usage:" in stderr
+    assert "model index must be an integer >= 0" in stderr
+    assert "Traceback" not in stderr
     code, stdout, stderr = run_cli(
         [
             "append",
@@ -815,6 +833,8 @@ def test_rewrite_header_inference_failure_keeps_output_and_input_safe(
             "-s",
             "K",
             "--rewrite-header",
+            "--in-place",
+            "--no-validate",
         ],
         capsys,
     )
@@ -1058,7 +1078,8 @@ def test_show_and_parse_ccd_key_error_classification(workdir, capsys):
         stdout,
         stderr,
         "CCD component 'SEA'",
-        "offline=True",
+        "offline mode forbids network access",
+        "CLI: omit --ccd-offline",
         "did you mean 'ccd:",
     )
 
@@ -1693,13 +1714,24 @@ def test_validate_all_models_and_all_chains_clean_and_conflicts(
     assert payload["chain_id"] == "A"
     assert [entry["model_id"] for entry in payload["models"]] == [0, 1]
     assert all(entry["ok"] is True for entry in payload["models"])
-    assert payload["summary"] == "Validation OK: 0 errors, 0 warnings"
+    assert payload["summary"] == (
+        "Validation OK: 0 errors, 0 warnings across 2 model(s) for "
+        "chain 'A'."
+    )
 
     code, stdout, stderr = run_cli(
         ["validate", str(out), "--all-models"], capsys
     )
     assert code == 0
-    assert stdout == "Validation OK: 0 errors, 0 warnings\n"
+    assert stderr == (
+        "note: structure has 2 chains (A, B); validating chain 'A' across "
+        "all models only (use --all-chains to validate all chains, or "
+        "--chain ID)\n"
+    )
+    assert stdout == (
+        "Validation OK: 0 errors, 0 warnings across 2 model(s) for "
+        "chain 'A'.\n"
+    )
 
     code, stdout, stderr = run_cli(
         ["validate", str(out), "--all-chains", "--model", "1", "--json"],
@@ -1718,7 +1750,10 @@ def test_validate_all_models_and_all_chains_clean_and_conflicts(
         ["validate", str(out), "--all-chains", "--model", "1"], capsys
     )
     assert code == 0
-    assert stdout == "Validation OK: 0 errors, 0 warnings\n"
+    assert stdout == (
+        "Validation OK: 0 errors, 0 warnings across 2 chain(s) in "
+        "model 1.\n"
+    )
 
     code, stdout, stderr = run_cli(
         [
@@ -1782,7 +1817,10 @@ def test_validate_all_chains_reports_interchain_clashes_and_warning_exit(
         ["validate", str(out), "--all-chains", "--json"], capsys
     )
     assert code == 0
-    assert stderr == ""
+    assert stderr == (
+        "note: structure has 2 models; validating model 0 only (use "
+        "--all-models to validate every model)\n"
+    )
     payload = json.loads(stdout)
     assert payload["ok"] is True
     assert payload["errors"] == 0

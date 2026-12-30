@@ -1,0 +1,234 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/CharlesHahn/PeptideConstructor/blob/main/PeptideConstructor/schemas/append_manifest.schema.json",
+  "title": "PeptideConstructor PCcli append manifest",
+  "description": "Manifest JSON emitted by 'PCcli append --manifest FILE' for append, prepend (--terminus N) and internal insertion (--insert-after) operations. It records the resolved action, model and chain selection, the added residue tokens, terminus/preserve-OXT settings, header handling mode, in-place status, catalog metadata and the validation payload (null when --no-validate skips validation). The schema enforces the top-level shape (additionalProperties false), field types and nullable fields, the action/format/header_mode enums, model_id >= 0, residue_count >= 0, insert_after integer-or-null, terminus 'C'/'N'/'null', a single printable chain_id with a newline/CR/U+2028/U+2029 guard, and a strict nested validation payload with open-ended issue codes. Semantic rules enforced by the command remain outside JSON Schema: path collision and in-place identity checks, input/output format inference, actual geometry/validation results, catalog/CCD cache contents, and the cross-field consistency between options and emitted fields (for example that insertion emits terminus null and insert_after set, while append/prepend emit insert_after null and terminus C/N).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "tool_version",
+    "command",
+    "action",
+    "input",
+    "output",
+    "format",
+    "model_id",
+    "chain_id",
+    "sequence",
+    "input_sequence",
+    "residue_count",
+    "insert_after",
+    "terminus",
+    "preserve_oxt",
+    "header_mode",
+    "in_place",
+    "catalog",
+    "validation"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "tool_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "command": {
+      "type": "string",
+      "const": "append"
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "append",
+        "prepend",
+        "insert"
+      ]
+    },
+    "input": {
+      "type": "string",
+      "minLength": 1
+    },
+    "output": {
+      "type": "string",
+      "minLength": 1
+    },
+    "format": {
+      "type": "string",
+      "enum": [
+        "pdb",
+        "mmcif"
+      ]
+    },
+    "model_id": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "chain_id": {
+      "type": "string",
+      "pattern": "^[!-~]$",
+      "maxLength": 1,
+      "not": {
+        "pattern": "[\\n\\r\\u2028\\u2029]"
+      }
+    },
+    "sequence": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "input_sequence": {
+      "type": "string",
+      "minLength": 1
+    },
+    "residue_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "insert_after": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "terminus": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "C",
+        "N",
+        null
+      ]
+    },
+    "preserve_oxt": {
+      "type": "boolean"
+    },
+    "header_mode": {
+      "type": "string",
+      "enum": [
+        "preserve",
+        "drop",
+        "rewrite"
+      ]
+    },
+    "in_place": {
+      "type": "boolean"
+    },
+    "catalog": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "validation": {
+      "$ref": "#/$defs/validation_or_null"
+    }
+  },
+  "$defs": {
+    "validation_or_null": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/validation_payload"
+        }
+      ]
+    },
+    "validation_payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok",
+        "errors",
+        "warnings",
+        "issues"
+      ],
+      "properties": {
+        "ok": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "errors": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "warnings": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/issue"
+          }
+        }
+      }
+    },
+    "issue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "severity",
+        "code",
+        "residue_id",
+        "message",
+        "value",
+        "expected"
+      ],
+      "properties": {
+        "severity": {
+          "type": "string",
+          "enum": [
+            "error",
+            "warning"
+          ]
+        },
+        "code": {
+          "type": "string",
+          "description": "Open-ended validation issue code string; new codes do not require a schema update."
+        },
+        "residue_id": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "expected": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "chain_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model_id": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

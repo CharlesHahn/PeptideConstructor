@@ -31,11 +31,16 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import replace
+import json
+import os
+from pathlib import Path
 import re
 import sys
+import tempfile
 import warnings
 from typing import Any, Dict, Optional, Sequence
 
+from .. import __version__
 from .. import io as _io
 # Canonical fallback targets for compat.call_legacy seams.
 from ..api import validate_stereoisomers_mapping
@@ -47,14 +52,18 @@ from . import compat
 from . import headers as headers_module
 from . import parse as parse_module
 from . import spec as spec_module
+from .manifest import catalog_payload, validation_payload
 from .common import (
+    ASCII_LETTERS_RE,
     CAPS,
     CCD_PREFIX,
     CLIError,
     CUSTOM_PREFIX,
     call_or_none,
     dedupe_strings,
+    ensure_parent_dir,
     path_identity,
+    target_output_mode,
 )
 
 
@@ -148,14 +157,32 @@ def _call_resolve_output_format(output: Any, explicit: Optional[str]) -> str:
     )
 
 
-def _call_parse_structure_input(path: str, *, hint: Optional[str] = None) -> Any:
-    return compat.call_legacy(
-        "_parse_structure_input",
-        vars(common_module),
-        "parse_structure_input",
-        path,
-        hint=hint,
-    )
+def _call_parse_structure_input(
+    path: str,
+    *,
+    format_override: Optional[str] = None,
+    hint: Optional[str] = None,
+) -> Any:
+    try:
+        return compat.call_legacy(
+            "_parse_structure_input",
+            vars(common_module),
+            "parse_structure_input",
+            path,
+            format_override=format_override,
+            hint=hint,
+        )
+    except TypeError as exc:
+        # Legacy compatibility seams may predate the format_override keyword.
+        if "format_override" not in str(exc):
+            raise
+        return compat.call_legacy(
+            "_parse_structure_input",
+            vars(common_module),
+            "parse_structure_input",
+            path,
+            hint=hint,
+        )
 
 
 def _call_append_residues(*args: Any, **kwargs: Any) -> Any:
@@ -205,6 +232,12 @@ def _call_write_text_atomic(
         path,
         content,
         what=what,
+    )
+
+
+def _call_json_safe(value: Any) -> Any:
+    return compat.call_legacy(
+        "_json_safe", vars(common_module), "json_safe", value
     )
 
 
@@ -293,8 +326,10 @@ def check_append_output_collisions(
     residue_files: Optional[Sequence[str]],
     rotamers_path: Optional[str] = None,
     stereoisomers_path: Optional[str] = None,
+    manifest_path: Optional[str] = None,
+    input_path: Optional[str] = None,
 ) -> None:
-    """Refuse append outputs that would overwrite input files."""
+    """Refuse append outputs/manifests that would overwrite input files."""
     if output is None or not str(output).strip():
         return
     output_id = path_identity(output)
@@ -332,6 +367,121 @@ def check_append_output_collisions(
                 output, stereoisomers_path
             )
         )
+    if manifest_path is None or not str(manifest_path).strip():
+        return
+    manifest_id = path_identity(manifest_path)
+    if (
+        input_path is not None
+        and str(input_path).strip()
+        and manifest_id == path_identity(input_path)
+    ):
+        raise CLIError(
+            "manifest path '{}' and input file '{}' refer to the same file "
+            "(path collision); refusing to overwrite an input file".format(
+                manifest_path, input_path
+            )
+        )
+    if output_id == manifest_id:
+        raise CLIError(
+            "output path '{}' and manifest path '{}' refer to the same file "
+            "(path collision); choose different output and manifest paths".format(
+                output, manifest_path
+            )
+        )
+    for residue_path in dedupe_strings(list(residue_files or [])):
+        if not isinstance(residue_path, str) or not residue_path.strip():
+            continue
+        if manifest_id == path_identity(residue_path):
+            raise CLIError(
+                "manifest path '{}' and --residue-file '{}' refer to the same "
+                "file (path collision); refusing to overwrite an input file".format(
+                    manifest_path, residue_path
+                )
+            )
+    if (
+        rotamers_path is not None
+        and isinstance(rotamers_path, str)
+        and rotamers_path.strip()
+        and manifest_id == path_identity(rotamers_path)
+    ):
+        raise CLIError(
+            "manifest path '{}' and --rotamers file '{}' refer to the same file "
+            "(path collision); refusing to overwrite an input file".format(
+                manifest_path, rotamers_path
+            )
+        )
+    if (
+        stereoisomers_path is not None
+        and isinstance(stereoisomers_path, str)
+        and stereoisomers_path.strip()
+        and manifest_id == path_identity(stereoisomers_path)
+    ):
+        raise CLIError(
+            "manifest path '{}' and --stereoisomers file '{}' refer to the same "
+            "file (path collision); refusing to overwrite an input file".format(
+                manifest_path, stereoisomers_path
+            )
+        )
+
+
+def _reject_dash_paths(args: argparse.Namespace) -> None:
+    """Reject ``-`` for path options without stdin/stdout semantics."""
+
+    def reject(value: Any, what: str) -> None:
+        if value is not None and str(value) == "-":
+            raise CLIError(
+                "{} '-' is not supported: provide a file path (stdin/stdout "
+                "conventions are not implemented)".format(what)
+            )
+
+    reject(getattr(args, "input", None), "--input")
+    reject(getattr(args, "output", None), "--output")
+    reject(getattr(args, "manifest", None), "--manifest")
+    residue_files = getattr(args, "residue_file", None) or []
+    if isinstance(residue_files, (str, os.PathLike)):
+        residue_files = [residue_files]
+    for residue_path in residue_files:
+        reject(residue_path, "--residue-file")
+    reject(getattr(args, "rotamers", None), "--rotamers")
+    reject(getattr(args, "stereoisomers", None), "--stereoisomers")
+    reject(getattr(args, "ccd_cache", None), "--ccd-cache")
+
+
+def _resolve_ccd_offline(args: argparse.Namespace) -> bool:
+    if getattr(args, "ccd_online", None):
+        return False
+    return bool(getattr(args, "ccd_offline", None))
+
+
+def _bare_sequence_note(raw: Any, parsed: Any, catalog: Any) -> Optional[str]:
+    """Explain when a bare ``-s`` value was read as a legacy sequence."""
+    if not isinstance(raw, str) or not getattr(parsed, "is_legacy", False):
+        return None
+    stripped = raw.strip()
+    if not ASCII_LETTERS_RE.fullmatch(stripped):
+        return None
+    raw_upper = stripped.upper()
+    if raw_upper not in CAPS:
+        cached_ids = []
+        provider = getattr(catalog, "ccd_provider", None)
+        list_cached = getattr(provider, "list_cached_ids", None)
+        if callable(list_cached):
+            try:
+                cached_ids = [
+                    str(item).upper() for item in (list_cached() or [])
+                ]
+            except Exception:
+                cached_ids = []
+        if raw_upper not in cached_ids:
+            return None
+    labels = "-".join(
+        "{}{}".format(index + 1, key)
+        for index, key in enumerate(parsed.api_sequence)
+    )
+    return (
+        "note: '-s {}' is interpreted as the legacy one-letter sequence {}; "
+        "use ccd:{} if you meant a CCD component (caps are not added by append)"
+    ).format(stripped, labels, raw_upper)
 
 
 def _model_ids(structure: Any) -> Sequence[int]:
@@ -341,8 +491,12 @@ def _model_ids(structure: Any) -> Sequence[int]:
         return []
 
 
-def _resolve_model_chain(
-    structure: Any, chain_id: str, model_id: int
+def _resolve_chain_and_id(
+    structure: Any,
+    chain_id: Optional[str],
+    model_id: int,
+    *,
+    quiet: bool = False,
 ) -> Any:
     try:
         model = structure[model_id]
@@ -353,15 +507,292 @@ def _resolve_model_chain(
                 model_id, available_models
             )
         ) from None
-    try:
-        return model[chain_id]
-    except KeyError:
-        available_chains = [chain.id for chain in model.get_chains()]
-        raise CLIError(
-            "Chain {!r} not found in model {} (available chains: {})".format(
-                chain_id, model_id, available_chains
+    available_chains = [chain.id for chain in model.get_chains()]
+    if chain_id is not None:
+        try:
+            return model[chain_id], chain_id
+        except KeyError:
+            raise CLIError(
+                "Chain {!r} not found in model {} (available chains: {})".format(
+                    chain_id, model_id, available_chains
+                )
+            ) from None
+    if len(available_chains) == 1:
+        selected = available_chains[0]
+        return model[selected], selected
+    if "A" in available_chains:
+        selected = "A"
+        if not quiet:
+            print(
+                "note: structure has {} chains ({}); using chain 'A' in model "
+                "{} (use --chain ID to select another)".format(
+                    len(available_chains),
+                    ", ".join(str(item) for item in available_chains),
+                    model_id,
+                ),
+                file=sys.stderr,
             )
-        ) from None
+        return model[selected], selected
+    raise CLIError(
+        "Chain 'A' not found in model {} (available chains: {}); use --chain ID".format(
+            model_id, available_chains
+        )
+    )
+
+
+def _resolve_model_chain(
+    structure: Any, chain_id: str, model_id: int
+) -> Any:
+    chain, _resolved = _resolve_chain_and_id(
+        structure, chain_id, model_id, quiet=True
+    )
+    return chain
+
+
+def _write_text_atomic_pair(
+    output_path: Any,
+    output_content: str,
+    manifest_path: Any,
+    manifest_content: str,
+) -> None:
+    """Prepare output and manifest temp files before replacing either target."""
+    output_target = Path(str(output_path))
+    manifest_target = Path(str(manifest_path))
+    ensure_parent_dir(output_path, "output")
+    ensure_parent_dir(manifest_path, "manifest")
+    prepared = []
+    try:
+        for target, original_path, content, what in (
+            (output_target, output_path, output_content, "output"),
+            (manifest_target, manifest_path, manifest_content, "manifest"),
+        ):
+            mode = target_output_mode(target)
+            try:
+                fd, temp_name = tempfile.mkstemp(
+                    prefix="." + target.name + ".",
+                    suffix=".tmp",
+                    dir=str(target.parent),
+                )
+            except OSError as exc:
+                raise CLIError(
+                    "could not write {} file '{}': {}".format(
+                        what, original_path, exc
+                    )
+                ) from exc
+            prepared.append((temp_name, what, original_path))
+            try:
+                with os.fdopen(
+                    fd, "w", encoding="utf-8", newline="\n"
+                ) as handle:
+                    handle.write(content)
+                os.chmod(temp_name, mode)
+            except OSError as exc:
+                raise CLIError(
+                    "could not write {} file '{}': {}".format(
+                        what, original_path, exc
+                    )
+                ) from exc
+        output_temp = prepared[0][0]
+        manifest_temp = prepared[1][0]
+        try:
+            os.replace(output_temp, str(output_target))
+        except OSError as exc:
+            raise CLIError(
+                "could not write output file '{}': {}".format(
+                    output_path, exc
+                )
+            ) from exc
+        prepared[0] = (None, "output", output_path)
+        try:
+            os.replace(manifest_temp, str(manifest_target))
+        except OSError as exc:
+            raise CLIError(
+                "could not write manifest file '{}': {}".format(
+                    manifest_path, exc
+                )
+            ) from exc
+        prepared[1] = (None, "manifest", manifest_path)
+    finally:
+        for temp_name, _what, _original_path in prepared:
+            if temp_name is not None:
+                try:
+                    os.unlink(temp_name)
+                except OSError:
+                    pass
+
+
+def _format_bool(value: bool) -> str:
+    return "true" if value else "false"
+
+
+def _sequence_labels(parsed: Any) -> str:
+    return "-".join(str(token) for token in parsed.api_sequence)
+
+
+def _validation_status_text(report: Any, in_place: bool) -> str:
+    if report is None:
+        status = "skipped"
+    else:
+        status = "{} error(s), {} warning(s)".format(
+            len(report.errors), len(report.warnings)
+        )
+    if in_place:
+        status += ", in place"
+    return status
+
+
+def _format_success_message(
+    *,
+    action: str,
+    parsed: Any,
+    chain_id: str,
+    model_id: int,
+    output: Any,
+    report: Any,
+    in_place: bool,
+    insert_after: Optional[int],
+) -> str:
+    status = _validation_status_text(report, in_place)
+    if action == "insert":
+        return (
+            "Inserted {} residue(s) after residue {} of chain {} (model {}) "
+            "-> {} (validation: {})"
+        ).format(
+            parsed.length,
+            insert_after,
+            chain_id,
+            model_id,
+            output,
+            status,
+        )
+    if action == "prepend":
+        return (
+            "Prepended {} residue(s) to N-terminus of chain {} (model {}) "
+            "-> {} (validation: {})"
+        ).format(parsed.length, chain_id, model_id, output, status)
+    return (
+        "Appended {} residue(s) to chain {} (model {}) -> {} "
+        "(validation: {})"
+    ).format(parsed.length, chain_id, model_id, output, status)
+
+
+def _format_verbose_config(
+    *,
+    action: str,
+    chain_id: str,
+    model_id: int,
+    output_format: str,
+    validate_enabled: bool,
+    header_mode: str,
+    in_place: bool,
+    output: Any,
+    manifest_path: Optional[str],
+    preserve_oxt: bool,
+    insert_after: Optional[int],
+    dry_run: bool,
+) -> str:
+    return (
+        "verbose: append action={} chain={} model={} format={} validate={} "
+        "header={} in_place={} output={} manifest={} preserve_oxt={} "
+        "insert_after={} dry_run={}"
+    ).format(
+        action,
+        chain_id,
+        model_id,
+        output_format,
+        "on" if validate_enabled else "off",
+        header_mode,
+        _format_bool(in_place),
+        output,
+        manifest_path if manifest_path is not None else "none",
+        _format_bool(preserve_oxt),
+        "none" if insert_after is None else insert_after,
+        _format_bool(dry_run),
+    )
+
+
+def _format_dry_run_plan(
+    *,
+    action: str,
+    input_path: Any,
+    output_path: Any,
+    output_format: str,
+    manifest_path: Optional[str],
+    model_id: int,
+    chain_id: str,
+    parsed: Any,
+    insert_after: Optional[int],
+    preserve_oxt: bool,
+    header_mode: str,
+    validate_enabled: bool,
+    in_place: bool,
+) -> str:
+    lines = [
+        "Dry run: {}".format(action),
+        "  action: {}".format(action),
+        "  input: {}".format(input_path),
+        "  output: {} ({})".format(output_path, output_format),
+        "  manifest: {}".format(
+            manifest_path if manifest_path is not None else "none"
+        ),
+        "  model: {}".format(model_id),
+        "  chain: {}".format(chain_id),
+        "  sequence: {} ({} residue(s))".format(
+            _sequence_labels(parsed), parsed.length
+        ),
+        "  insert_after: {}".format(
+            "none" if insert_after is None else insert_after
+        ),
+        "  preserve_oxt: {}".format(_format_bool(preserve_oxt)),
+        "  header_mode: {}".format(header_mode),
+        "  validate: {}".format("on" if validate_enabled else "off"),
+        "  in_place: {}".format(_format_bool(in_place)),
+    ]
+    return "\n".join(lines)
+
+
+def build_append_manifest(
+    *,
+    action: str,
+    input_path: Any,
+    output_path: Any,
+    output_format: str,
+    model_id: int,
+    chain_id: str,
+    parsed: Any,
+    input_sequence: Any,
+    insert_after: Optional[int],
+    terminus: Optional[str],
+    preserve_oxt: bool,
+    header_mode: str,
+    in_place: bool,
+    catalog: Any,
+    report: Any,
+) -> Dict[str, Any]:
+    """Build the JSON-serializable manifest payload for ``append``."""
+    return {
+        "schema_version": 1,
+        "tool_version": __version__,
+        "command": "append",
+        "action": action,
+        "input": str(input_path),
+        "output": str(output_path),
+        "format": output_format,
+        "model_id": int(model_id),
+        "chain_id": chain_id,
+        "sequence": [str(token) for token in parsed.api_sequence],
+        "input_sequence": str(input_sequence),
+        "residue_count": int(parsed.length),
+        "insert_after": insert_after,
+        "terminus": None if action == "insert" else terminus,
+        "preserve_oxt": bool(preserve_oxt),
+        "header_mode": header_mode,
+        "in_place": bool(in_place),
+        "catalog": catalog_payload(catalog),
+        "validation": (
+            None if report is None else validation_payload(report)
+        ),
+    }
 
 
 def _resolve_insert_position(
@@ -1123,60 +1554,28 @@ def _validate_after_extension(
 
 def command_append(args: argparse.Namespace) -> int:
     """Run the ``append`` command."""
-    check_append_output_collisions(
-        args.output,
-        args.residue_file,
-        args.rotamers,
-        stereoisomers_path=getattr(args, "stereoisomers", None),
-    )
-    insert_after = getattr(args, "insert_after", None)
-    if insert_after is not None and args.terminus != "C":
+    _reject_dash_paths(args)
+    quiet = bool(getattr(args, "quiet", False))
+    verbose = bool(getattr(args, "verbose", False))
+    dry_run = bool(getattr(args, "dry_run", False))
+    validate_enabled = bool(getattr(args, "validate", True))
+    fail_on_warnings = bool(getattr(args, "fail_on_warnings", False))
+    in_place_flag = bool(getattr(args, "in_place", False))
+    manifest_path = getattr(args, "manifest", None)
+    input_path = getattr(args, "input", None)
+    output_path = getattr(args, "output", None)
+    residue_files = getattr(args, "residue_file", None)
+    rotamers_path = getattr(args, "rotamers", None)
+    stereoisomers_path = getattr(args, "stereoisomers", None)
+
+    if fail_on_warnings and not validate_enabled:
         raise CLIError(
-            "--insert-after cannot be combined with --terminus N; insertion "
-            "is strictly internal between residues (use append with "
-            "--terminus N to prepend residues)"
+            "--fail-on-warnings requires validation (do not combine with "
+            "--no-validate)"
         )
-    catalog = _call_load_catalog(
-        args.residue_file,
-        ccd_cache=args.ccd_cache,
-        ccd_offline=bool(args.ccd_offline),
-    )
-    parsed = _call_parse_sequence_value(args.sequence, catalog)
+    if manifest_path is not None and not str(manifest_path).strip():
+        raise CLIError("manifest path must not be empty")
 
-    if args.ss is not None:
-        ss_arg = _call_parse_cli_ss(args.ss, parsed.length)
-    else:
-        ss_arg = "l"
-
-    rotamers_map = None
-    if args.rotamers is not None:
-        rotamers_map = _call_load_rotamers_file(args.rotamers)
-        try:
-            rotamers_map = _call_validate_rotamer_mapping(
-                rotamers_map, parsed.api_sequence, catalog
-            )
-        except ValueError as exc:
-            raise CLIError("invalid rotamers: {}".format(exc)) from exc
-
-    stereoisomers_map = None
-    stereo_path = getattr(args, "stereoisomers", None)
-    if stereo_path is not None:
-        stereoisomers_map = _call_load_stereoisomers_file(stereo_path)
-        try:
-            stereoisomers_map = _call_validate_stereoisomers_mapping(
-                stereoisomers_map, parsed.api_sequence, catalog
-            )
-        except ValueError as exc:
-            raise CLIError(
-                "invalid stereoisomers: {}".format(exc)
-            ) from exc
-
-    output_format = _call_resolve_output_format(args.output, args.format)
-    structure = _call_parse_structure_input(
-        args.input,
-        hint="input format is inferred from the file suffix "
-        "(.pdb/.ent/.cif/.mmcif)",
-    )
     model_id = getattr(args, "model", 0)
     if (
         isinstance(model_id, bool)
@@ -1186,20 +1585,161 @@ def command_append(args: argparse.Namespace) -> int:
         raise CLIError(
             "model must be an integer >= 0, got {!r}".format(model_id)
         )
-    chain = _resolve_model_chain(structure, args.chain, model_id)
+
+    same_path = (
+        input_path is not None
+        and output_path is not None
+        and path_identity(input_path) == path_identity(output_path)
+    )
+    if in_place_flag and not same_path:
+        raise CLIError(
+            "--in-place requires -o/--output to name the same file as "
+            "-i/--input"
+        )
+    if same_path and not validate_enabled and not in_place_flag:
+        raise CLIError(
+            "in-place update with --no-validate requires --in-place"
+        )
+    in_place = same_path
+
+    check_append_output_collisions(
+        output_path,
+        residue_files,
+        rotamers_path,
+        stereoisomers_path=stereoisomers_path,
+        manifest_path=manifest_path,
+        input_path=input_path,
+    )
+
+    insert_after = getattr(args, "insert_after", None)
+    raw_terminus = getattr(args, "terminus", None)
+    raw_preserve_oxt = getattr(args, "preserve_oxt", None)
+    if insert_after is not None:
+        if raw_terminus is not None:
+            raise CLIError(
+                "--insert-after cannot be combined with --terminus; insertion "
+                "is strictly internal between residues (omit --terminus or "
+                "use --terminus N without --insert-after to prepend)"
+            )
+        if raw_preserve_oxt is not None:
+            raise CLIError(
+                "--insert-after cannot be combined with "
+                "--preserve-oxt/--no-preserve-oxt; OXT is carried with the "
+                "rigid suffix"
+            )
+        action = "insert"
+        terminus = None
+    else:
+        terminus = raw_terminus or "C"
+        terminus = str(terminus).strip().upper()
+        if terminus not in ("C", "N"):
+            raise CLIError(
+                "--terminus must be 'C' or 'N', got {!r}".format(raw_terminus)
+            )
+        action = "prepend" if terminus == "N" else "append"
+    preserve_oxt = (
+        True if raw_preserve_oxt is None else bool(raw_preserve_oxt)
+    )
+
+    rewrite_header = bool(getattr(args, "rewrite_header", False))
+    preserve_header = bool(getattr(args, "preserve_header", True))
+    if rewrite_header:
+        header_mode = "rewrite"
+    elif not preserve_header:
+        header_mode = "drop"
+    else:
+        header_mode = "preserve"
+
+    catalog = _call_load_catalog(
+        residue_files,
+        ccd_cache=getattr(args, "ccd_cache", None),
+        ccd_offline=_resolve_ccd_offline(args),
+    )
+    parsed = _call_parse_sequence_value(args.sequence, catalog)
+    if not quiet:
+        bare_note = _bare_sequence_note(args.sequence, parsed, catalog)
+        if bare_note:
+            print(bare_note, file=sys.stderr)
+
+    ss_value = getattr(args, "ss", None)
+    if ss_value is not None:
+        ss_arg = _call_parse_cli_ss(ss_value, parsed.length)
+    else:
+        ss_arg = "l"
+
+    rotamers_map = None
+    if rotamers_path is not None:
+        rotamers_map = _call_load_rotamers_file(rotamers_path)
+        try:
+            rotamers_map = _call_validate_rotamer_mapping(
+                rotamers_map, parsed.api_sequence, catalog
+            )
+        except ValueError as exc:
+            raise CLIError("invalid rotamers: {}".format(exc)) from exc
+
+    stereoisomers_map = None
+    if stereoisomers_path is not None:
+        stereoisomers_map = _call_load_stereoisomers_file(
+            stereoisomers_path
+        )
+        try:
+            stereoisomers_map = _call_validate_stereoisomers_mapping(
+                stereoisomers_map, parsed.api_sequence, catalog
+            )
+        except ValueError as exc:
+            raise CLIError(
+                "invalid stereoisomers: {}".format(exc)
+            ) from exc
+
+    format_arg = getattr(args, "format", None)
+    if isinstance(format_arg, str):
+        format_arg = format_arg.strip().lower() or None
+    output_format = _call_resolve_output_format(output_path, format_arg)
+    input_format = getattr(args, "input_format", None)
+    if isinstance(input_format, str):
+        input_format = input_format.strip().lower() or None
+    structure = _call_parse_structure_input(
+        input_path,
+        format_override=input_format,
+        hint=(
+            "use --input-format pdb|mmcif for other suffixes"
+            if input_format is None
+            else None
+        ),
+    )
+    chain, chain_id = _resolve_chain_and_id(
+        structure, getattr(args, "chain", None), model_id, quiet=quiet
+    )
     original_chain_residues = list(chain.child_list)
     original_chain_residues_by_chain = {
         candidate.id: list(candidate.child_list)
         for candidate in structure[model_id].get_chains()
     }
-    original_chain_residues_by_chain[args.chain] = original_chain_residues
+    original_chain_residues_by_chain[chain_id] = original_chain_residues
     insert_position = None
     if insert_after is not None:
         insert_position = _resolve_insert_position(
-            chain, args.chain, model_id, insert_after
+            chain, chain_id, model_id, insert_after
+        )
+    if verbose:
+        print(
+            _format_verbose_config(
+                action=action,
+                chain_id=chain_id,
+                model_id=model_id,
+                output_format=output_format,
+                validate_enabled=validate_enabled,
+                header_mode=header_mode,
+                in_place=in_place,
+                output=output_path,
+                manifest_path=manifest_path,
+                preserve_oxt=preserve_oxt,
+                insert_after=insert_after,
+                dry_run=dry_run,
+            ),
+            file=sys.stderr,
         )
     header_lines = None
-    rewrite_header = bool(getattr(args, "rewrite_header", False))
     stereo_kwargs = (
         {"stereoisomers": stereoisomers_map}
         if stereoisomers_map is not None
@@ -1220,7 +1760,7 @@ def command_append(args: argparse.Namespace) -> int:
                     structure,
                     parsed.api_sequence,
                     insert_position,
-                    chain_id=args.chain,
+                    chain_id=chain_id,
                     model_id=model_id,
                     catalog=catalog,
                     rotamers=rotamers_map,
@@ -1233,11 +1773,11 @@ def command_append(args: argparse.Namespace) -> int:
                     parsed.api_sequence,
                     secondary_structure=ss_arg,
                     rotamers=rotamers_map,
-                    chain_id=args.chain,
+                    chain_id=chain_id,
                     model_id=model_id,
-                    preserve_oxt=args.preserve_oxt,
+                    preserve_oxt=preserve_oxt,
                     catalog=catalog,
-                    terminus=args.terminus,
+                    terminus=terminus,
                     **stereo_kwargs,
                 )
     except ValueError as exc:
@@ -1246,29 +1786,58 @@ def command_append(args: argparse.Namespace) -> int:
             terminal_message = modified_terminal_message(
                 structure,
                 catalog,
-                args.chain,
-                terminus=args.terminus,
+                chain_id,
+                terminus=terminus,
                 model_id=model_id,
             )
         if terminal_message is not None:
             raise CLIError(terminal_message) from exc
         raise CLIError(str(exc)) from exc
 
-    if args.validate:
+    report = None
+    validation_failed = False
+    if validate_enabled:
         report = _validate_after_extension(
-            structure, catalog, args.chain, model_id
+            structure, catalog, chain_id, model_id
         )
         if report.errors:
             print(report.summary(), file=sys.stderr)
-            return 1
-        if report.warnings:
+            validation_failed = True
+        elif report.warnings:
             print(report.summary(), file=sys.stderr)
+            if fail_on_warnings:
+                validation_failed = True
+
+    if dry_run:
+        ensure_parent_dir(output_path, "output")
+        if manifest_path is not None:
+            ensure_parent_dir(manifest_path, "manifest")
+        print(
+            _format_dry_run_plan(
+                action=action,
+                input_path=input_path,
+                output_path=output_path,
+                output_format=output_format,
+                manifest_path=manifest_path,
+                model_id=model_id,
+                chain_id=chain_id,
+                parsed=parsed,
+                insert_after=insert_after,
+                preserve_oxt=preserve_oxt,
+                header_mode=header_mode,
+                validate_enabled=validate_enabled,
+                in_place=in_place,
+            )
+        )
+        return 1 if validation_failed else 0
+    if validation_failed:
+        return 1
 
     if rewrite_header:
-        original_lines = _read_header_lines(args.input)
+        original_lines = _read_header_lines(input_path)
         added_alias_infos = None
         if any(info.kind == "alias" for info in parsed.tokens):
-            final_chain = structure[model_id][args.chain]
+            final_chain = structure[model_id][chain_id]
             original_ids = {
                 id(residue) for residue in original_chain_residues
             }
@@ -1297,28 +1866,57 @@ def command_append(args: argparse.Namespace) -> int:
         header_lines = _rewrite_header_lines(
             structure,
             catalog,
-            args.chain,
+            chain_id,
             model_id,
             original_lines,
             original_chain_residues=original_chain_residues,
             original_chain_residues_by_chain=original_chain_residues_by_chain,
             added_alias_infos=added_alias_infos,
         )
-    elif args.preserve_header:
-        header_lines = _read_header_lines(args.input)
+    elif preserve_header:
+        header_lines = _read_header_lines(input_path)
 
     output_text = _call_serialize_structure(
         structure, output_format, header_lines=header_lines
     )
-    _call_write_text_atomic(args.output, output_text, what="output")
-    if insert_position is not None:
-        print(
-            "Inserted {} residue(s) -> {}".format(
-                parsed.length, args.output
-            )
+    if manifest_path is not None:
+        manifest = build_append_manifest(
+            action=action,
+            input_path=input_path,
+            output_path=output_path,
+            output_format=output_format,
+            model_id=model_id,
+            chain_id=chain_id,
+            parsed=parsed,
+            input_sequence=args.sequence,
+            insert_after=insert_after,
+            terminus=terminus,
+            preserve_oxt=preserve_oxt,
+            header_mode=header_mode,
+            in_place=in_place,
+            catalog=catalog,
+            report=report,
+        )
+        manifest_text = (
+            json.dumps(_call_json_safe(manifest), indent=2, allow_nan=False)
+            + "\n"
+        )
+        _write_text_atomic_pair(
+            output_path, output_text, manifest_path, manifest_text
         )
     else:
+        _call_write_text_atomic(output_path, output_text, what="output")
+    if not quiet:
         print(
-            "Appended {} residue(s) -> {}".format(parsed.length, args.output)
+            _format_success_message(
+                action=action,
+                parsed=parsed,
+                chain_id=chain_id,
+                model_id=model_id,
+                output=output_path,
+                report=report,
+                in_place=in_place,
+                insert_after=insert_after,
+            )
         )
     return 0

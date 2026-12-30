@@ -836,11 +836,14 @@ def test_mixed_sequences_caps_and_secondary_structure(catalog):
 @requires_catalog
 def test_d_preset_warning_and_proline_warning_for_library_keys(catalog, capsys):
     build_peptide(["A", D_MIXED_KEY], secondary_structure="a")
-    output = capsys.readouterr().out
-    assert "D-rich peptides" in output
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "D-rich peptides" in captured.err
 
     build_peptide(["A", MIXED_KEY], secondary_structure="a")
-    assert "D-rich peptides" not in capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert "D-rich peptides" not in captured.out
+    assert "D-rich peptides" not in captured.err
 
     proline_keys = [
         key
@@ -851,7 +854,9 @@ def test_d_preset_warning_and_proline_warning_for_library_keys(catalog, capsys):
     ]
     if proline_keys:
         build_peptide([proline_keys[0]], secondary_structure="a")
-        assert "Proline" in capsys.readouterr().out
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert "Proline" in captured.err
 
 
 @requires_catalog

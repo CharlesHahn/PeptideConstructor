@@ -1005,7 +1005,9 @@ def test_catalog_for_command_force_ccd_is_deprecated_noop(monkeypatch):
 
 def test_warn_proline_wording_uses_preset_name(capsys):
     modifications.warn_proline("P", ["a"], None)
-    output = capsys.readouterr().out
+    captured = capsys.readouterr()
+    output = captured.err
+    assert captured.out == ""
     assert "Applying helix preset 'a' to Proline or D-Proline" in output
     assert "Appling" not in output
     assert "Alpha Helix" not in output
@@ -1013,13 +1015,19 @@ def test_warn_proline_wording_uses_preset_name(capsys):
     assert output.endswith(" ===\n\n")
 
     modifications.warn_proline(["p"], ["la"], None)
-    output_la = capsys.readouterr().out
+    captured_la = capsys.readouterr()
+    assert captured_la.out == ""
+    output_la = captured_la.err
     assert "Applying helix preset 'la' to Proline or D-Proline" in output_la
 
     modifications.warn_proline("P", ["b"], None)
-    assert capsys.readouterr().out == ""
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
     modifications.warn_proline("A", ["a"], None)
-    assert capsys.readouterr().out == ""
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
 
 
 def test_setup_description_mentions_pdb_and_mmcif():

@@ -3,18 +3,35 @@
 This module resolves CLI/spec inputs, drives single- or multi-chain/multi-model
 construction through :mod:`PeptideConstructor.api` (including stereoisomer
 selection), optionally runs the RDKit chemistry post-processor, runs optional
-validation, and writes the structure and optional JSON manifest. Each output
-file is written atomically via a temporary file and ``os.replace``, but the
-output+manifest pair is not transactional: if writing the manifest fails after
-the structure was written, the output file may already have been replaced.
+validation, and writes the structure and optional JSON manifest.
+
+When only the structure is written, it is written atomically via the shared
+atomic writer (temporary file + ``os.replace``). When an output+manifest pair
+is requested, both temporary files are fully written and chmodded in their
+target directories before either target is replaced, so a failure while
+preparing either temp file (for example an over-long manifest name) leaves
+both targets untouched. The final two-file replacement is still
+not transactional: ``os.replace`` cannot atomically swap two files, so after
+both temps exist the output is replaced first and the manifest second; a
+failure replacing the manifest can leave the new output next to the
+previous/missing manifest.
+
+The command also supports ``--dry-run`` (full in-memory build/chemistry/
+validation and a deterministic plan on stdout, no file writes), reserved ``'-'``
+path rejection, ``--chain-id``, ``--validate``/``--no-validate``/
+``--fail-on-warnings``, ``--ccd-online``, ``--quiet``/``--verbose`` and a
+single-line success summary with chain/model/validation counts.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 # These imports are the canonical fallback targets for compatibility seams
@@ -83,6 +100,11 @@ class BuildInputs:
     stereoisomers: Optional[Dict[int, str]] = None
     stereoisomers_path: Optional[str] = None
     chemistry: Optional[Dict[str, Any]] = None
+    chain_id: str = "A"
+    fail_on_warnings: bool = False
+    dry_run: bool = False
+    quiet: bool = False
+    verbose: bool = False
 
 
 def check_build_path_collisions(inputs: BuildInputs) -> None:
@@ -419,6 +441,334 @@ def _call_json_safe(value: Any) -> Any:
     )
 
 
+def _reject_reserved_dash_path(value: Any, what: str) -> None:
+    """Reject the reserved ``'-'`` path: stdin/stdout modes do not exist."""
+    if isinstance(value, str) and value.strip() == "-":
+        raise CLIError(
+            "{} '-' is not supported: provide a file path (stdin/stdout "
+            "conventions are not implemented)".format(what)
+        )
+
+
+def _validate_cli_chain_id(value: Any) -> str:
+    """Validate ``--chain-id`` with the same rule as ``api.build_multi_chain``."""
+    if (
+        not isinstance(value, str)
+        or len(value) != 1
+        or not (0x21 <= ord(value) <= 0x7E)
+    ):
+        raise CLIError(
+            "chain_id must be a single printable non-whitespace ASCII "
+            "character, got {!r}".format(value)
+        )
+    return value
+
+
+def _sequence_labels(tokens: Sequence[str]) -> str:
+    """Format 1-based ``<index><token>`` labels joined by ``-``."""
+    return "-".join(
+        "{}{}".format(index + 1, key)
+        for index, key in enumerate(tokens)
+    )
+
+
+def _cached_ccd_ids(catalog: Any) -> List[str]:
+    """Return cached CCD component IDs without touching the network."""
+    provider = getattr(catalog, "ccd_provider", None)
+    if provider is None:
+        return []
+    lister = getattr(provider, "list_cached_ids", None)
+    if not callable(lister):
+        return []
+    try:
+        return [str(item).upper() for item in lister()]
+    except (AttributeError, OSError, TypeError, ValueError):
+        return []
+
+
+def _bare_sequence_note(
+    inputs: BuildInputs, parsed: Any, catalog: Any
+) -> Optional[str]:
+    """Explain a bare legacy letters-only sequence that looks like a cap/CCD ID."""
+    if inputs.quiet or not parsed.is_legacy:
+        return None
+    raw = parsed.input_value
+    if not isinstance(raw, str):
+        return None
+    stripped = raw.strip()
+    if not stripped:
+        return None
+    upper = stripped.upper()
+    if upper not in ("ACE", "NME") and upper not in _cached_ccd_ids(catalog):
+        return None
+    return (
+        "note: '-s {}' is interpreted as the legacy one-letter sequence {}; "
+        "use --cap for ACE/NME caps or 'ccd:{}' for a CCD component".format(
+            stripped, _sequence_labels(parsed.api_sequence), upper
+        )
+    )
+
+
+def _warn_single_chain_layout_spacing(
+    inputs: BuildInputs, chain_count: int
+) -> None:
+    """Note that ``--layout``/``--spacing`` only position multiple chains."""
+    if inputs.quiet or chain_count != 1:
+        return
+    if inputs.layout == "x" and inputs.spacing == 10.0:
+        return
+    print(
+        "note: --layout/--spacing have no effect for a single-chain build "
+        "(they position multiple chains relative to each other)",
+        file=sys.stderr,
+    )
+
+
+def _prepare_atomic_temp(
+    path: Any, content: str, what: str
+) -> Tuple[Path, str]:
+    """Write ``content`` to a mode-preserving temp file next to ``path``."""
+    target = Path(str(path))
+    mode = common_module.target_output_mode(target)
+    temp_path: Optional[str] = None
+    try:
+        fd, temp_name = tempfile.mkstemp(
+            prefix="." + target.name + ".",
+            suffix=".tmp",
+            dir=str(target.parent),
+        )
+        temp_path = temp_name
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(content)
+        os.chmod(temp_name, mode)
+        return target, temp_name
+    except OSError as exc:
+        if temp_path is not None:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+        raise CLIError(
+            "could not write {} file '{}': {}".format(what, path, exc)
+        ) from exc
+
+
+def _remove_temp_files(paths: Sequence[str]) -> None:
+    for temp_path in paths:
+        try:
+            os.unlink(temp_path)
+        except OSError:
+            pass
+
+
+def _ensure_build_parent_dir(path: Any, what: str) -> None:
+    """Validate a build target's parent, deferring over-long target names.
+
+    ``common.ensure_parent_dir`` probes ``target.exists()``; on a
+    NAME_MAX-overflowing name some platforms raise ``OSError`` (ENAMETOOLONG)
+    from that probe before the atomic temp writer can report the consistent
+    ``could not write <what> file ...`` error.  Over-long names are allowed
+    through to the writer after validating the parent directory.
+    """
+    try:
+        ensure_parent_dir(path, what)
+    except OSError:
+        if path is None or not str(path).strip():
+            raise CLIError("{} path must not be empty".format(what)) from None
+        if common_module.has_trailing_path_separator(path):
+            raise CLIError(
+                "{} path must not end with a path separator: '{}'".format(
+                    what, path
+                )
+            ) from None
+        parent = Path(str(path)).parent
+        try:
+            parent_exists = parent.exists()
+            parent_is_dir = parent.is_dir()
+        except OSError:
+            return
+        if not parent_exists:
+            raise CLIError(
+                "{} directory does not exist: '{}'".format(what, parent)
+            ) from None
+        if not parent_is_dir:
+            raise CLIError(
+                "{} parent path is not a directory: '{}'".format(
+                    what, parent
+                )
+            ) from None
+
+
+def _write_pair_atomic(
+    output: Any,
+    output_content: str,
+    manifest_path: Any,
+    manifest_content: str,
+) -> None:
+    """Write output+manifest as a pair, preparing both temps before replace."""
+    _ensure_build_parent_dir(output, "output")
+    _ensure_build_parent_dir(manifest_path, "manifest")
+    pending: List[str] = []
+    try:
+        output_target, output_temp = _prepare_atomic_temp(
+            output, output_content, "output"
+        )
+        pending.append(output_temp)
+        manifest_target, manifest_temp = _prepare_atomic_temp(
+            manifest_path, manifest_content, "manifest"
+        )
+        pending.append(manifest_temp)
+    except CLIError:
+        _remove_temp_files(pending)
+        raise
+    try:
+        os.replace(output_temp, str(output_target))
+    except OSError as exc:
+        _remove_temp_files(pending)
+        raise CLIError(
+            "could not write output file '{}': {}".format(output, exc)
+        ) from exc
+    pending.remove(output_temp)
+    try:
+        os.replace(manifest_temp, str(manifest_target))
+    except OSError as exc:
+        _remove_temp_files(pending)
+        raise CLIError(
+            "could not write manifest file '{}': {}".format(
+                manifest_path, exc
+            )
+        ) from exc
+
+
+def _chemistry_plan_text(chemistry: Optional[Dict[str, Any]]) -> str:
+    if chemistry is None:
+        return "off"
+    return "add_hydrogens={} optimize={} force_field={} max_iters={}".format(
+        chemistry["add_hydrogens"],
+        chemistry["optimize"],
+        chemistry["force_field"],
+        chemistry["max_iters"],
+    )
+
+
+def _validation_plan_text(inputs: BuildInputs) -> str:
+    if not inputs.validation_enabled:
+        return "off"
+    return "on (warnings fail: {})".format(
+        "true" if inputs.fail_on_warnings else "false"
+    )
+
+
+def _format_single_dry_run_plan(
+    inputs: BuildInputs,
+    capped_sequence: Sequence[str],
+    output_format: str,
+    chain_id: str,
+) -> str:
+    manifest_text = (
+        str(inputs.manifest_path)
+        if inputs.manifest_path is not None
+        else "none"
+    )
+    return "\n".join(
+        [
+            "Dry run: build",
+            "sequence: {} (chain {})".format(
+                _sequence_labels(capped_sequence), chain_id
+            ),
+            "output: {} ({})".format(inputs.output, output_format),
+            "manifest: {}".format(manifest_text),
+            "models: {}".format(inputs.models),
+            "layout: {} spacing: {}".format(inputs.layout, inputs.spacing),
+            "validation: {}".format(_validation_plan_text(inputs)),
+            "chemistry: {}".format(_chemistry_plan_text(inputs.chemistry)),
+        ]
+    )
+
+
+def _format_multi_dry_run_plan(
+    inputs: BuildInputs,
+    chains_meta: Sequence[Dict[str, Any]],
+    output_format: str,
+) -> str:
+    manifest_text = (
+        str(inputs.manifest_path)
+        if inputs.manifest_path is not None
+        else "none"
+    )
+    lines = [
+        "Dry run: build",
+        "chains: {}".format(len(chains_meta)),
+    ]
+    for meta in chains_meta:
+        chain_line = "chain {}: {} cap={} ss={}".format(
+            meta["chain_id"],
+            _sequence_labels(meta["capped_sequence"]),
+            meta["cap"],
+            meta["ss_arg"],
+        )
+        if meta.get("offset") is not None:
+            chain_line += " offset={}".format(list(meta["offset"]))
+        lines.append(chain_line)
+    lines.extend(
+        [
+            "output: {} ({})".format(inputs.output, output_format),
+            "manifest: {}".format(manifest_text),
+            "models: {}".format(inputs.models),
+            "layout: {} spacing: {}".format(inputs.layout, inputs.spacing),
+            "validation: {}".format(_validation_plan_text(inputs)),
+            "chemistry: {}".format(_chemistry_plan_text(inputs.chemistry)),
+        ]
+    )
+    return "\n".join(lines)
+
+
+def _format_verbose_summary(inputs: BuildInputs) -> str:
+    if inputs.chains_from_spec:
+        chains = inputs.chains_value or []
+        chain_count = len(chains)
+        cap_text = "per-chain"
+        chain_text = " chain_ids={}".format(
+            ",".join(str(chain.get("chain_id")) for chain in chains)
+        )
+    else:
+        chain_count = 1
+        cap_text = str(inputs.cap)
+        chain_text = " chain={}".format(inputs.chain_id)
+    output_text = (
+        str(inputs.output) if inputs.output is not None else "<unset>"
+    )
+    if inputs.output is not None and str(inputs.output).strip():
+        output_format = _call_resolve_output_format(
+            inputs.output, inputs.format_explicit
+        )
+    else:
+        output_format = inputs.format_explicit or "auto"
+    return (
+        "verbose: build chains={} output={} format={} models={} layout={} "
+        "spacing={} cap={} validation={} chemistry={}{}".format(
+            chain_count,
+            output_text,
+            output_format,
+            inputs.models,
+            inputs.layout,
+            inputs.spacing,
+            cap_text,
+            "on" if inputs.validation_enabled else "off",
+            "off" if inputs.chemistry is None else "on",
+            chain_text,
+        )
+    )
+
+
+def _build_success_message(
+    labels: str, output: Any, details: Sequence[str]
+) -> str:
+    return "==> Peptide {} has been generated and saved to {} ({}).".format(
+        labels, output, ", ".join(details)
+    )
+
+
 def _resolve_chemistry_settings(
     args: argparse.Namespace, spec: Optional[Dict[str, Any]]
 ) -> Optional[Dict[str, Any]]:
@@ -460,8 +810,8 @@ def _resolve_chemistry_settings(
         or max_iters > MAX_OPTIMIZATION_ITERATIONS
     ):
         raise CLIError(
-            "max_iters must be an integer >= 1 and <= {} (allowed range "
-            "1..{}), got {!r}".format(
+            "--max-iters (max_iters) must be an integer >= 1 and <= {} "
+            "(allowed range 1..{}), got {!r}".format(
                 MAX_OPTIMIZATION_ITERATIONS,
                 MAX_OPTIMIZATION_ITERATIONS,
                 max_iters,
@@ -553,9 +903,15 @@ def _apply_chemistry_postprocessing(
                     "chemistry post-processing failed: {}".format(exc)
                 ) from exc
             except ValueError as exc:
+                detail = str(exc)
+                if "max_iters" in detail and "--max-iters" not in detail:
+                    detail += (
+                        " (use --max-iters with an integer in 1..{} for CLI "
+                        "builds)".format(MAX_OPTIMIZATION_ITERATIONS)
+                    )
                 raise CLIError(
                     "chemistry post-processing failed for model {} chain "
-                    "{!r}: {}".format(model_id, chain_id, exc)
+                    "{!r}: {}".format(model_id, chain_id, detail)
                 ) from exc
             reports.append(report)
     return current, _chemistry_manifest_payload(settings, reports)
@@ -563,6 +919,17 @@ def _apply_chemistry_postprocessing(
 
 def resolve_build_inputs(args: argparse.Namespace) -> BuildInputs:
     """Merge CLI flags and optional spec file into :class:`BuildInputs`."""
+    for value, what in (
+        (args.spec, "--spec"),
+        (args.output, "--output"),
+        (args.manifest, "--manifest"),
+        (args.ccd_cache, "--ccd-cache"),
+        (args.rotamers, "--rotamers"),
+        (getattr(args, "stereoisomers", None), "--stereoisomers"),
+    ):
+        _reject_reserved_dash_path(value, what)
+    for path in args.residue_file or []:
+        _reject_reserved_dash_path(path, "--residue-file")
     if args.spec is not None and args.sequence is not None:
         raise CLIError(
             "--spec and -s/--sequence cannot be used together; provide residues "
@@ -571,6 +938,17 @@ def resolve_build_inputs(args: argparse.Namespace) -> BuildInputs:
     spec = None
     if args.spec is not None:
         spec = _call_load_spec(args.spec)
+    if spec is not None:
+        for value, what in (
+            (spec.get("output"), "spec 'output'"),
+            (spec.get("manifest"), "spec 'manifest'"),
+            (spec.get("ccd_cache"), "spec 'ccd_cache'"),
+        ):
+            _reject_reserved_dash_path(value, what)
+        for index, path in enumerate(spec.get("residue_files", [])):
+            _reject_reserved_dash_path(
+                path, "spec 'residue_files[{}]'".format(index)
+            )
 
     chains_from_spec = spec is not None and "chains" in spec
     if chains_from_spec:
@@ -591,6 +969,21 @@ def resolve_build_inputs(args: argparse.Namespace) -> BuildInputs:
                         flag, field
                     )
                 )
+
+    args_chain_id = getattr(args, "chain_id", None)
+    if chains_from_spec:
+        if args_chain_id is not None:
+            raise CLIError(
+                "--chain-id cannot be used with a spec file that defines "
+                "'chains'; set chain_id on each chain entry instead"
+            )
+        chain_id = "A"
+    else:
+        chain_id = (
+            _validate_cli_chain_id(args_chain_id)
+            if args_chain_id is not None
+            else "A"
+        )
 
     residues_from_spec = spec is not None and not chains_from_spec
     chains_value: Optional[List[Dict[str, Any]]] = None
@@ -627,7 +1020,20 @@ def resolve_build_inputs(args: argparse.Namespace) -> BuildInputs:
     residue_files = dedupe_residue_paths(residue_files)
 
     spec_validate = spec.get("validate", True) if spec is not None else True
-    validation_enabled = (not args.no_validate) and bool(spec_validate)
+    validate_flag = bool(getattr(args, "validate_flag", False))
+    no_validate = bool(getattr(args, "no_validate", False))
+    if validate_flag:
+        validation_enabled = True
+    elif no_validate:
+        validation_enabled = False
+    else:
+        validation_enabled = bool(spec_validate)
+    fail_on_warnings = bool(getattr(args, "fail_on_warnings", False))
+    if fail_on_warnings and not validation_enabled:
+        raise CLIError(
+            "--fail-on-warnings requires validation (do not combine with "
+            "--no-validate / spec validate: false)"
+        )
 
     models = (
         args.models
@@ -690,7 +1096,12 @@ def resolve_build_inputs(args: argparse.Namespace) -> BuildInputs:
     spec_ccd_offline = (
         bool(spec.get("ccd_offline", False)) if spec is not None else False
     )
-    ccd_offline = bool(args.ccd_offline) or spec_ccd_offline
+    if bool(getattr(args, "ccd_online", False)):
+        ccd_offline = False
+    elif bool(args.ccd_offline):
+        ccd_offline = True
+    else:
+        ccd_offline = spec_ccd_offline
 
     rotamers: Optional[Dict[int, Tuple[float, ...]]] = None
     rotamers_path: Optional[str] = None
@@ -740,12 +1151,19 @@ def resolve_build_inputs(args: argparse.Namespace) -> BuildInputs:
         stereoisomers=stereoisomers,
         stereoisomers_path=stereoisomers_path,
         chemistry=chemistry,
+        chain_id=chain_id,
+        fail_on_warnings=fail_on_warnings,
+        dry_run=bool(getattr(args, "dry_run", False)),
+        quiet=bool(getattr(args, "quiet", False)),
+        verbose=bool(getattr(args, "verbose", False)),
     )
 
 
 def command_build(args: argparse.Namespace) -> int:
     """Run the ``build`` command."""
     inputs = resolve_build_inputs(args)
+    if inputs.verbose:
+        print(_format_verbose_summary(inputs), file=sys.stderr)
     catalog = compat.call_legacy(
         "_load_catalog",
         vars(catalog_module),
@@ -771,9 +1189,12 @@ def extract_output_settings(
         )
     if not str(output).strip():
         raise CLIError("output path must not be empty")
+    _reject_reserved_dash_path(output, "--output")
     manifest_path = inputs.manifest_path
     if manifest_path is not None and not str(manifest_path).strip():
         raise CLIError("manifest path must not be empty")
+    if manifest_path is not None:
+        _reject_reserved_dash_path(manifest_path, "--manifest")
     inputs.output = output
     inputs.manifest_path = manifest_path
     check_build_path_collisions(inputs)
@@ -791,6 +1212,9 @@ def build_single_chain_command(inputs: BuildInputs, catalog: Any) -> int:
     parsed = _call_parse_sequence_value(
         inputs.residues_value, catalog, prefix=prefix
     )
+    note = _bare_sequence_note(inputs, parsed, catalog)
+    if note is not None:
+        print(note, file=sys.stderr)
 
     if inputs.ss_cli is not None:
         ss_arg = _call_parse_cli_ss(inputs.ss_cli, parsed.length)
@@ -845,14 +1269,15 @@ def build_single_chain_command(inputs: BuildInputs, catalog: Any) -> int:
                 "invalid stereoisomers: {}".format(exc)
             ) from exc
 
-    extract_output_settings(inputs)
-    use_multi_chain = inputs.models > 1
+    _, _, output_format = extract_output_settings(inputs)
+    chain_id = inputs.chain_id
+    use_multi_chain = inputs.models > 1 or chain_id != "A"
     capped_sequence = _call_capped_sequence_tokens(
         parsed.api_sequence, inputs.cap
     )
     if use_multi_chain:
         single_chain_mapping = {
-            "chain_id": "A",
+            "chain_id": chain_id,
             "sequence": parsed.api_sequence,
             "secondary_structure": ss_arg,
             "cap": inputs.cap,
@@ -871,7 +1296,7 @@ def build_single_chain_command(inputs: BuildInputs, catalog: Any) -> int:
         except ValueError as exc:
             message = str(exc)
             single_prefix = (
-                "Invalid chain at index 0 (chain_id='A'): "
+                "Invalid chain at index 0 (chain_id={!r}): ".format(chain_id)
             )
             if message.startswith(single_prefix):
                 message = message[len(single_prefix):]
@@ -913,9 +1338,12 @@ def build_single_chain_command(inputs: BuildInputs, catalog: Any) -> int:
     structure, chemistry_payload = _apply_chemistry_postprocessing(
         structure, inputs.chemistry
     )
+    _warn_single_chain_layout_spacing(inputs, 1)
 
     report = None
     validation_payload_override = None
+    validation_status = "skipped"
+    validation_failed = False
     if inputs.validation_enabled:
         model_ids = _structure_model_ids(structure)
         model_reports: List[Tuple[int, Any]] = []
@@ -926,17 +1354,16 @@ def build_single_chain_command(inputs: BuildInputs, catalog: Any) -> int:
                     sequence=parsed.api_sequence,
                     model_id=model_id,
                     catalog=catalog,
-                    chain_id="A",
+                    chain_id=chain_id,
                 )
                 model_reports.append((model_id, model_report))
         except ValueError as exc:
             raise CLIError("validation failed: {}".format(exc)) from exc
         if len(model_reports) == 1:
             report = model_reports[0][1]
-            if report.errors:
-                print(report.summary(), file=sys.stderr)
-                return 1
-            if report.warnings:
+            total_errors = len(report.errors)
+            total_warnings = len(report.warnings)
+            if total_errors or total_warnings:
                 print(report.summary(), file=sys.stderr)
         else:
             total_errors = sum(
@@ -949,14 +1376,34 @@ def build_single_chain_command(inputs: BuildInputs, catalog: Any) -> int:
             )
             if total_errors or total_warnings:
                 print(
-                    single_model_validation_summary_text(model_reports),
+                    single_model_validation_summary_text(
+                        model_reports, chain_id=chain_id
+                    ),
                     file=sys.stderr,
                 )
-            if total_errors:
-                return 1
-            validation_payload_override = single_model_validation_payload(
-                model_reports
+            if not total_errors:
+                validation_payload_override = single_model_validation_payload(
+                    model_reports, chain_id=chain_id
+                )
+        validation_status = "{} error(s), {} warning(s)".format(
+            total_errors, total_warnings
+        )
+        validation_failed = bool(
+            total_errors or (inputs.fail_on_warnings and total_warnings)
+        )
+
+    if inputs.dry_run:
+        _ensure_build_parent_dir(inputs.output, "output")
+        if inputs.manifest_path is not None:
+            _ensure_build_parent_dir(inputs.manifest_path, "manifest")
+        print(
+            _format_single_dry_run_plan(
+                inputs, capped_sequence, output_format, chain_id
             )
+        )
+        return 1 if validation_failed else 0
+    if validation_failed:
+        return 1
 
     token_infos = parsed.tokens
     if parsed.is_legacy and not token_infos:
@@ -964,19 +1411,15 @@ def build_single_chain_command(inputs: BuildInputs, catalog: Any) -> int:
             parsed.api_sequence, catalog, prefix
         )
 
-    ensure_parent_dir(inputs.output, "output")
+    _ensure_build_parent_dir(inputs.output, "output")
     if inputs.manifest_path is not None:
-        ensure_parent_dir(inputs.manifest_path, "manifest")
+        _ensure_build_parent_dir(inputs.manifest_path, "manifest")
 
-    output_format = _call_resolve_output_format(
-        inputs.output, inputs.format_explicit
-    )
-    header_lines = None
     if use_multi_chain:
         header_text = _call_build_multi_chain_pdb_header(
             [
                 {
-                    "chain_id": "A",
+                    "chain_id": chain_id,
                     "capped_sequence": capped_sequence,
                     "token_infos": token_infos,
                     "cap": inputs.cap,
@@ -997,13 +1440,13 @@ def build_single_chain_command(inputs: BuildInputs, catalog: Any) -> int:
     output_text = _call_serialize_structure(
         structure, output_format, header_lines=header_lines
     )
-    _call_write_text_atomic(inputs.output, output_text, what="output")
 
+    manifest_text: Optional[str] = None
     if inputs.manifest_path is not None:
         chains_entry = None
-        if use_multi_chain:
+        if inputs.models > 1:
             chains_entry = chain_manifest_entry(
-                "A",
+                chain_id,
                 parsed,
                 token_infos,
                 inputs.cap,
@@ -1024,23 +1467,31 @@ def build_single_chain_command(inputs: BuildInputs, catalog: Any) -> int:
             validation_payload_override=validation_payload_override,
             stereoisomers=stereoisomers_map,
             chemistry=chemistry_payload,
+            chain_id=chain_id,
         )
         manifest_text = (
             json.dumps(_call_json_safe(manifest), indent=2, allow_nan=False) + "\n"
         )
-        _call_write_text_atomic(
-            inputs.manifest_path, manifest_text, what="manifest"
+    if manifest_text is not None:
+        _write_pair_atomic(
+            inputs.output, output_text, inputs.manifest_path, manifest_text
         )
+    else:
+        _call_write_text_atomic(inputs.output, output_text, what="output")
 
-    labels = "-".join(
-        "{}{}".format(index + 1, key)
-        for index, key in enumerate(capped_sequence)
-    )
-    print(
-        " ==> Peptide {} has been generated and saved to {}. \n ==> May you good day !".format(
-            labels, inputs.output
+    if not inputs.quiet:
+        details = [
+            "chain {}".format(chain_id),
+            "models: {}".format(inputs.models),
+            "validation: {}".format(validation_status),
+        ]
+        if chemistry_payload is not None:
+            details.append("chemistry: enabled")
+        print(
+            _build_success_message(
+                _sequence_labels(capped_sequence), inputs.output, details
+            )
         )
-    )
     return 0
 
 
@@ -1147,7 +1598,7 @@ def build_multi_chain_command(inputs: BuildInputs, catalog: Any) -> int:
             mapping["offset"] = chain_spec["offset"]
         chain_mappings.append(mapping)
 
-    extract_output_settings(inputs)
+    _, _, output_format = extract_output_settings(inputs)
     try:
         structure = _call_build_multi_chain(
             chain_mappings,
@@ -1164,7 +1615,11 @@ def build_multi_chain_command(inputs: BuildInputs, catalog: Any) -> int:
     structure, chemistry_payload = _apply_chemistry_postprocessing(
         structure, inputs.chemistry
     )
+    _warn_single_chain_layout_spacing(inputs, len(chains_meta))
 
+    validation_payload: Optional[Dict[str, Any]] = None
+    validation_status = "skipped"
+    validation_failed = False
     chain_reports: List[Tuple[str, Any]] = []
     model_ids = _structure_model_ids(structure)
     reports_by_chain_model: Dict[str, Dict[int, Any]] = {
@@ -1272,36 +1727,49 @@ def build_multi_chain_command(inputs: BuildInputs, catalog: Any) -> int:
         ) + sum(
             len(report.warnings) for _model_id, report in interchain_reports
         )
-        if total_errors:
+        if total_errors or total_warnings:
             print(summary_text, file=sys.stderr)
-            return 1
-        if total_warnings:
-            print(summary_text, file=sys.stderr)
-        if len(model_ids) == 1:
-            validation_payload = multi_validation_payload(chain_reports)
-            add_interchain_validation_issues(
-                validation_payload, interchain_reports
-            )
-        else:
-            validation_payload = multi_model_validation_payload(
-                [meta["chain_id"] for meta in chains_meta],
-                model_ids,
-                reports_by_chain_model,
-                interchain_reports,
-            )
+        validation_status = "{} error(s), {} warning(s)".format(
+            total_errors, total_warnings
+        )
+        validation_failed = bool(
+            total_errors or (inputs.fail_on_warnings and total_warnings)
+        )
+        if not total_errors:
+            if len(model_ids) == 1:
+                validation_payload = multi_validation_payload(chain_reports)
+                add_interchain_validation_issues(
+                    validation_payload, interchain_reports
+                )
+            else:
+                validation_payload = multi_model_validation_payload(
+                    [meta["chain_id"] for meta in chains_meta],
+                    model_ids,
+                    reports_by_chain_model,
+                    interchain_reports,
+                )
     else:
         validation_payload = multi_validation_payload(
             [(meta["chain_id"], None) for meta in chains_meta]
         )
 
-    ensure_parent_dir(inputs.output, "output")
-    if inputs.manifest_path is not None:
-        ensure_parent_dir(inputs.manifest_path, "manifest")
+    if inputs.dry_run:
+        _ensure_build_parent_dir(inputs.output, "output")
+        if inputs.manifest_path is not None:
+            _ensure_build_parent_dir(inputs.manifest_path, "manifest")
+        print(
+            _format_multi_dry_run_plan(
+                inputs, chains_meta, output_format
+            )
+        )
+        return 1 if validation_failed else 0
+    if validation_failed:
+        return 1
 
-    output_format = _call_resolve_output_format(
-        inputs.output, inputs.format_explicit
-    )
-    header_lines = None
+    _ensure_build_parent_dir(inputs.output, "output")
+    if inputs.manifest_path is not None:
+        _ensure_build_parent_dir(inputs.manifest_path, "manifest")
+
     header_text = _call_build_multi_chain_pdb_header(
         [
             {
@@ -1319,8 +1787,8 @@ def build_multi_chain_command(inputs: BuildInputs, catalog: Any) -> int:
     output_text = _call_serialize_structure(
         structure, output_format, header_lines=header_lines
     )
-    _call_write_text_atomic(inputs.output, output_text, what="output")
 
+    manifest_text: Optional[str] = None
     if inputs.manifest_path is not None:
         chain_entries = [
             chain_manifest_entry(
@@ -1346,23 +1814,31 @@ def build_multi_chain_command(inputs: BuildInputs, catalog: Any) -> int:
         manifest_text = (
             json.dumps(_call_json_safe(manifest), indent=2, allow_nan=False) + "\n"
         )
-        _call_write_text_atomic(
-            inputs.manifest_path, manifest_text, what="manifest"
+    if manifest_text is not None:
+        _write_pair_atomic(
+            inputs.output, output_text, inputs.manifest_path, manifest_text
         )
+    else:
+        _call_write_text_atomic(inputs.output, output_text, what="output")
 
-    labels = "; ".join(
-        "{}:{}".format(
-            meta["chain_id"],
-            "-".join(
-                "{}{}".format(index + 1, key)
-                for index, key in enumerate(meta["capped_sequence"])
+    if not inputs.quiet:
+        labels = "; ".join(
+            "{}:{}".format(
+                meta["chain_id"],
+                _sequence_labels(meta["capped_sequence"]),
+            )
+            for meta in chains_meta
+        )
+        details = [
+            "chains: {}".format(
+                ", ".join(meta["chain_id"] for meta in chains_meta)
             ),
+            "models: {}".format(inputs.models),
+            "validation: {}".format(validation_status),
+        ]
+        if chemistry_payload is not None:
+            details.append("chemistry: enabled")
+        print(
+            _build_success_message(labels, inputs.output, details)
         )
-        for meta in chains_meta
-    )
-    print(
-        " ==> Peptide {} has been generated and saved to {}. \n ==> May you good day !".format(
-            labels, inputs.output
-        )
-    )
     return 0

@@ -51,19 +51,24 @@ def test_cap_residue_names_and_key_atoms(
 
 def test_alpha_preset_warns_about_d_amino_acids(capsys):
     seq2pep("aA", ss="a")
-    warning = capsys.readouterr().out
+    captured = capsys.readouterr()
 
-    assert "D-rich peptides" in warning
-    assert "'la' or 'lb'" in warning
+    assert captured.out == ""
+    assert "D-rich peptides" in captured.err
+    assert "'la' or 'lb'" in captured.err
 
 
 def test_alpha_preset_does_not_warn_for_l_amino_acids(capsys):
     seq2pep("AA", ss="a")
 
-    assert "D-rich peptides" not in capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert "D-rich peptides" not in captured.out
+    assert "D-rich peptides" not in captured.err
 
 
 def test_linear_d_sequence_does_not_warn(capsys):
     seq2pep("a")
 
-    assert "D-rich peptides" not in capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert "D-rich peptides" not in captured.out
+    assert "D-rich peptides" not in captured.err

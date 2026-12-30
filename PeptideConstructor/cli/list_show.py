@@ -5,10 +5,12 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import sys
-from typing import Any, Dict, List, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 from .. import rotamers as rotamers_module
+from ..constants import THREE_TO_ONE
 from . import catalog as catalog_module
 from . import common as common_module
 from . import compat
@@ -485,10 +487,95 @@ def list_table(matched: Sequence[Dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def _resolve_list_format(args: argparse.Namespace) -> str:
+    json_flag = bool(getattr(args, "json_output", False))
+    raw_format = getattr(args, "format", None)
+    fmt = (
+        raw_format.strip().lower()
+        if isinstance(raw_format, str)
+        else raw_format
+    )
+    if fmt is not None and fmt not in ("table", "json", "csv"):
+        raise CLIError(
+            "unknown list output format {!r} (expected table, json or "
+            "csv)".format(raw_format)
+        )
+    if json_flag:
+        if fmt not in (None, "json"):
+            raise CLIError(
+                "--json cannot be combined with --format {}".format(fmt)
+            )
+        return "json"
+    return "table" if fmt is None else fmt
+
+
+def _validate_explicit_ccd_cache(args: argparse.Namespace) -> None:
+    ccd_cache = getattr(args, "ccd_cache", None)
+    if ccd_cache is None:
+        return
+    text = str(ccd_cache)
+    if not text.strip():
+        raise CLIError("CCD cache path must not be empty")
+    candidate = os.path.expanduser(text)
+    if not os.path.exists(candidate):
+        raise CLIError(
+            "CCD cache directory does not exist: '{}'".format(text)
+        )
+    if not os.path.isdir(candidate):
+        raise CLIError(
+            "CCD cache path is not a directory: '{}'".format(text)
+        )
+
+
+def _reject_reserved_dash_path(value: Any, what: str) -> None:
+    """Reject the reserved ``'-'`` path: stdin/stdout modes do not exist."""
+    if isinstance(value, (str, os.PathLike)) and str(value).strip() == "-":
+        raise CLIError(
+            "{} '-' is not supported: provide a file path (stdin/stdout "
+            "conventions are not implemented)".format(what)
+        )
+
+
+def _reject_dash_paths(args: argparse.Namespace) -> None:
+    """Reject ``-`` for list/show path options without stdin semantics."""
+    residue_files = getattr(args, "residue_file", None) or []
+    if isinstance(residue_files, (str, os.PathLike)):
+        residue_files = [residue_files]
+    for path in residue_files:
+        _reject_reserved_dash_path(path, "--residue-file")
+    _reject_reserved_dash_path(
+        getattr(args, "ccd_cache", None), "--ccd-cache"
+    )
+
+
+def _emit_missing_ccd_cache_note(
+    catalog: Any, args: argparse.Namespace
+) -> None:
+    if bool(getattr(args, "quiet", False)):
+        return
+    provider = getattr(catalog, "ccd_provider", None)
+    cache_dir = (
+        getattr(provider, "cache_dir", None)
+        if provider is not None
+        else None
+    )
+    if cache_dir is None:
+        return
+    if os.path.exists(str(cache_dir)):
+        return
+    print(
+        "note: CCD cache directory '{}' does not exist; no CCD entries "
+        "listed".format(cache_dir),
+        file=sys.stderr,
+    )
+
+
 def command_list(args: argparse.Namespace) -> int:
     """Run the ``list`` command."""
+    _reject_dash_paths(args)
     if args.search is not None and not str(args.search).strip():
         raise CLIError("--search text must not be empty")
+    fmt = _resolve_list_format(args)
     source_filter = getattr(args, "source", None)
     if source_filter == "all":
         source_filter = None
@@ -500,7 +587,16 @@ def command_list(args: argparse.Namespace) -> int:
     include_unsupported = bool(
         getattr(args, "include_unsupported_ccd", False)
     )
-    catalog = _call_catalog_for_command(args, force_ccd=include_ccd)
+    if include_ccd:
+        _validate_explicit_ccd_cache(args)
+    try:
+        catalog = _call_catalog_for_command(args, force_ccd=include_ccd)
+    except CLIError:
+        raise
+    except (OSError, ValueError) as exc:
+        raise CLIError(str(exc)) from exc
+    if include_ccd:
+        _emit_missing_ccd_cache_note(catalog, args)
     entries = list(catalog.list_modified_residues())
     if include_ccd:
         lister = getattr(catalog, "list_ccd_residues", None)
@@ -528,11 +624,20 @@ def command_list(args: argparse.Namespace) -> int:
                 continue
         matched.append(entry)
 
-    if args.format == "json":
-        print(json.dumps(_call_json_safe(matched), indent=2, allow_nan=False))
+    if bool(getattr(args, "verbose", False)):
+        print("verbose: list format={}".format(fmt), file=sys.stderr)
+
+    if fmt == "json":
+        payload = []
+        for entry in matched:
+            item = dict(entry) if isinstance(entry, dict) else entry
+            if isinstance(item, dict):
+                item["source"] = entry_source(entry)
+            payload.append(item)
+        print(json.dumps(_call_json_safe(payload), indent=2, allow_nan=False))
         return 0
 
-    if args.format == "csv":
+    if fmt == "csv":
         columns = [
             "key",
             "pdb_name",
@@ -580,11 +685,63 @@ def command_list(args: argparse.Namespace) -> int:
     return 0
 
 
+def _resolve_show_json_mode(args: argparse.Namespace) -> bool:
+    json_flag = bool(getattr(args, "json_output", False))
+    raw_format = getattr(args, "format", None)
+    fmt = (
+        raw_format.strip().lower()
+        if isinstance(raw_format, str)
+        else raw_format
+    )
+    if fmt is not None and fmt not in ("text", "json"):
+        raise CLIError(
+            "unknown show output format {!r} (expected text or "
+            "json)".format(raw_format)
+        )
+    if json_flag and fmt == "text":
+        raise CLIError("--json cannot be combined with --format text")
+    return json_flag or fmt == "json"
+
+
+def _bare_three_letter_hint(
+    key: str, suggestions: Sequence[str]
+) -> Optional[str]:
+    if (
+        not isinstance(key, str)
+        or ":" in key
+        or len(key) != 3
+        or not key.isalnum()
+    ):
+        return None
+    upper = key.upper()
+    suggestion_text = (
+        format_suggestions(suggestions) if suggestions else ""
+    )
+    if upper in THREE_TO_ONE:
+        one_letter = THREE_TO_ONE[upper]
+        return suggestion_text + (
+            "; for the standard residue use its one-letter key {!r}, or "
+            "for a CCD component use 'ccd:{}'".format(one_letter, upper)
+        )
+    if suggestion_text:
+        return suggestion_text + (
+            "; bare three-letter names are residue names, not show keys; "
+            "for a CCD component use 'ccd:{}'".format(upper)
+        )
+    return (
+        " (did you mean 'ccd:{}'?; bare three-letter names are residue "
+        "names, not show keys; for a CCD component use "
+        "'ccd:<ID>')".format(upper)
+    )
+
+
 def command_show(args: argparse.Namespace) -> int:
     """Run the ``show`` command."""
+    _reject_dash_paths(args)
     key = args.key
     if not key or not str(key).strip():
         raise CLIError("residue key must not be empty")
+    json_mode = _resolve_show_json_mode(args)
     catalog = _call_catalog_for_command(
         args,
         force_ccd=key.startswith(CCD_PREFIX),
@@ -642,7 +799,10 @@ def command_show(args: argparse.Namespace) -> int:
         if isinstance(exc, OSError):
             raise CLIError(str(exc)) from exc
         message = "unknown residue key {!r}".format(key)
-        if suggestions:
+        three_letter_hint = _bare_three_letter_hint(key, suggestions)
+        if three_letter_hint is not None:
+            message += three_letter_hint
+        elif suggestions:
             message += format_suggestions(suggestions)
         else:
             detail = _call_catalog_error_detail(exc)
@@ -666,7 +826,7 @@ def command_show(args: argparse.Namespace) -> int:
         and (ONE_LETTER_RE.match(key) or key in CAPS)
     ):
         payload = _standard_show_payload(key, catalog)
-        if args.json_output:
+        if json_mode:
             print(json.dumps(_call_json_safe(payload), indent=2, allow_nan=False))
             return 0
         print("\n".join(_standard_show_lines(payload, disp)))
@@ -734,7 +894,7 @@ def command_show(args: argparse.Namespace) -> int:
                 "chirality": standard_chirality,
             },
         }
-        if args.json_output:
+        if json_mode:
             print(json.dumps(_call_json_safe(payload), indent=2, allow_nan=False))
             return 0
         equivalent_text = (
@@ -777,7 +937,7 @@ def command_show(args: argparse.Namespace) -> int:
         if resolved_kind == "standard":
             # Defensive fallback for any standard key not caught above.
             payload = _standard_show_payload(key, catalog, is_alias=is_alias)
-            if args.json_output:
+            if json_mode:
                 print(json.dumps(_call_json_safe(payload), indent=2, allow_nan=False))
             else:
                 print("\n".join(_standard_show_lines(payload, disp)))
@@ -834,7 +994,7 @@ def command_show(args: argparse.Namespace) -> int:
         "provenance": provenance,
         "equivalent_to": spec.equivalent_to,
     }
-    if args.json_output:
+    if json_mode:
         print(json.dumps(_call_json_safe(payload), indent=2, allow_nan=False))
         return 0
     lines = [

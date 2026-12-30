@@ -11,6 +11,7 @@ same error messages, and avoids cross-module imports of private helpers from
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Mapping
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 
@@ -193,9 +194,19 @@ def validate_stereoisomers_mapping(
                 "stereoisomers keys must be integer residue indices"
             )
         if index < 0 or index >= length:
+            if length > 0:
+                clarification = (
+                    "0-based input residue indices; not 1-based header/PDB "
+                    "residue numbers; valid indices 0..{}".format(length - 1)
+                )
+            else:
+                clarification = (
+                    "0-based input residue indices; not 1-based header/PDB "
+                    "residue numbers; no valid residue indices"
+                )
             raise ValueError(
                 "stereoisomers index {} is out of range for a sequence of "
-                "length {}".format(index, length)
+                "length {} ({})".format(index, length, clarification)
             )
         residue_label = _stereoisomer_label(keys[index])
         if not isinstance(variant, str) or variant not in variants:
@@ -355,7 +366,7 @@ def warn_d_preset(
     ss_entries: NormalizedSecondaryStructure,
     catalog=None,
 ) -> None:
-    """Print the D-residue/right-handed-preset warning when applicable."""
+    """Print the D-residue/right-handed-preset warning to stderr when applicable."""
     if not _sequence_has_d(sequence, catalog):
         return
     applied = []
@@ -371,7 +382,8 @@ def warn_d_preset(
         "or by setting phi/psi_im1 for each residue at the PeptideBuilder level. "
         "No dihedral angles have been changed automatically. ===\n".format(
             "/".join(applied)
-        )
+        ),
+        file=sys.stderr,
     )
 
 
@@ -395,7 +407,7 @@ def warn_proline(
     ss_entries: NormalizedSecondaryStructure,
     catalog=None,
 ) -> None:
-    """Print the Proline/alpha-helix warning when applicable."""
+    """Print the Proline/alpha-helix warning to stderr when applicable."""
     for residue, entry in zip(sequence, ss_entries):
         is_proline = (
             residue in ("P", "p")
@@ -406,6 +418,7 @@ def warn_proline(
             print(
                 "\n=== Warning : Applying helix preset '{}' to Proline or "
                 "D-Proline may cause coordinates conflicts. Structure Repair "
-                "or Energy Minimization may be needed ! ===\n".format(entry)
+                "or Energy Minimization may be needed ! ===\n".format(entry),
+                file=sys.stderr,
             )
             return
